@@ -75,11 +75,51 @@ const subheading =
   "mt-[35px] border-b py-3 font-mono text-sm font-bold tracking-[2px] uppercase text-accent";
 const note = "my-3.5 text-sm text-muted";
 
+const countryCodes = new Map([
+  ["nld", "NL"], ["the netherlands", "NL"], ["uk", "GB"], ["usa", "US"],
+]);
+for (const locale of ["en", "nl"]) {
+  const regions = new Intl.DisplayNames(locale, { type: "region", fallback: "none" });
+  for (let i = 0; i < 26 * 26; i++) {
+    const code = String.fromCharCode(65 + Math.floor(i / 26), 65 + i % 26);
+    const name = regions.of(code);
+    if (name) {
+      countryCodes.set(name.toLowerCase(), code);
+      countryCodes.set(code.toLowerCase(), code);
+    }
+  }
+}
+
+function countryCode(value: string) {
+  return countryCodes.get(value.trim().toLowerCase()) ?? value.trim();
+}
+
+function hashCountry() {
+  const hash = location.hash.slice(1);
+  return /^[a-z]{2}$/i.test(hash) ? countryCodes.get(hash.toLowerCase()) ?? "" : "";
+}
+
 function Board({ artists }: { artists: Artist[] }) {
-  const [filters, set] = useState(["", "", "", ""]);
+  const [filters, set] = useState(() => ["", hashCountry(), "", ""]);
+  useEffect(() => {
+    function syncCountry() {
+      const country = hashCountry();
+      set((current) => current.map((value, i) => i === 1 ? country : value));
+    }
+    window.addEventListener("hashchange", syncCountry);
+    return () => window.removeEventListener("hashchange", syncCountry);
+  }, []);
+
+  function applyFilters(next: string[]) {
+    set(next);
+    if (filters[1] === next[1]) return;
+    const url = new URL(location.href);
+    url.hash = /^[A-Z]{2}$/.test(next[1]) ? next[1] : "";
+    history.pushState(null, "", url);
+  }
   const gigs = artists
     .flatMap((a) =>
-      a.gigs.map((g) => ({ ...g, artist: a.name, month: g.date.slice(0, 7) })),
+      a.gigs.map((g) => ({ ...g, country: countryCode(g.country), artist: a.name, month: g.date.slice(0, 7) })),
     )
     .filter((g) => g.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -100,7 +140,7 @@ function Board({ artists }: { artists: Artist[] }) {
             aria-label={k}
             value={filters[i]}
             onChange={(e) =>
-              set(filters.map((v, j) => (i === j ? e.target.value : v)))
+              applyFilters(filters.map((v, j) => (i === j ? e.target.value : v)))
             }
           >
             <option value="">
@@ -108,7 +148,8 @@ function Board({ artists }: { artists: Artist[] }) {
             </option>
             {[
               ...new Set(
-                i ? gigs.map((g) => g[k]) : artists.map((a) => a.name),
+                i ? [...gigs.map((g) => g[k]), ...(i === 1 && filters[1] ? [filters[1]] : [])]
+                  : artists.map((a) => a.name),
               ),
             ]
               .sort()
@@ -117,7 +158,7 @@ function Board({ artists }: { artists: Artist[] }) {
               ))}
           </select>
         ))}
-        <button className={button} onClick={() => set(["", "", "", ""])}>
+        <button className={button} onClick={() => applyFilters(["", "", "", ""])}>
           Reset
         </button>
       </div>
@@ -129,9 +170,7 @@ function Board({ artists }: { artists: Artist[] }) {
       )}
       {rows.map((g, i) => {
         const d = new Date(g.date + "T12:00");
-        const isNL = /^(nl|nld|nederland|(?:the )?netherlands)$/i.test(
-          g.country.trim(),
-        );
+        const isNL = g.country === "NL";
         return (
           <Fragment key={i}>
             {rows[i - 1]?.month !== g.month && (
