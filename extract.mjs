@@ -32,6 +32,14 @@ export function extract(
       if (city && venue)
         gigs.push({
           date,
+          ...(x.performer
+            ? {
+                performers: [x.performer]
+                  .flat()
+                  .map((p) => p?.name || p)
+                  .filter((n) => typeof n === "string"),
+              }
+            : {}),
           city,
           country: country || "",
           venue,

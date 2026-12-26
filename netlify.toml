@@ -3,7 +3,7 @@ command="yarn build"
 publish="dist"
 [functions]
 node_bundler="esbuild"
-external_node_modules=["cheerio"]
+external_node_modules=["cheerio","@sparticuz/chromium","playwright-core"]
 [[redirects]]
 from="/admin*"
 to="/index.html"

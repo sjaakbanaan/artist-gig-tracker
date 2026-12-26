@@ -1,16 +1,45 @@
-import { chromium } from "playwright";
+import { chromium } from "playwright-core";
 import { existsSync } from "node:fs";
 import { publicAddress } from "./netlify/functions/preview.mjs";
 import { manualOnly } from "./modes.mjs";
 import { extract } from "./extract.mjs";
 
-export async function render(url, selector) {
+// A cold Lambda extracts Chromium into a shared /tmp executable.
+let lastRender = Promise.resolve();
+export function render(url, selector) {
+  const result = lastRender.then(() => renderOne(url, selector));
+  lastRender = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+}
+async function renderOne(url, selector) {
   if (manualOnly(url)) throw Error("Manual source");
   await publicAddress(url);
-  const browser = await chromium.launch({
+  let options = {
     channel: existsSync(chromium.executablePath()) ? undefined : "chrome",
     chromiumSandbox: true,
-  });
+  };
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    const { default: lambda } = await import("@sparticuz/chromium");
+    const executablePath = await lambda.executablePath();
+    options = {
+      executablePath,
+      args: [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--no-zygote",
+      ],
+      env: Object.fromEntries(
+        ["PATH", "HOME", "TMPDIR", "FONTCONFIG_PATH", "LD_LIBRARY_PATH"]
+          .filter((k) => process.env[k])
+          .map((k) => [k, process.env[k]]),
+      ),
+    };
+  }
+  const browser = await chromium.launch(options);
   try {
     const context = await browser.newContext({
       serviceWorkers: "block",

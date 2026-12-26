@@ -86,7 +86,10 @@ export async function handlePreview(req, render) {
   }
 }
 
-export default (req) => handlePreview(req);
+export default (req) =>
+  handlePreview(req, async (...args) =>
+    (await import("../../browser.mjs")).render(...args),
+  );
 
 export async function previewSource({ url, selector, mode = "auto" }, render) {
   if (manualOnly(url) || mode === "manual") throw Error("Manual source");

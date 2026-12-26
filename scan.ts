@@ -35,6 +35,38 @@ function matches(a: EventData, b: EventData) {
     normalize(a.venue) === normalize(b.venue)
   );
 }
+export function compareListings(
+  report: Pick<Report, "hits" | "known">,
+  artist: Artist,
+  source: Source,
+  gigs: EventData[],
+) {
+  for (const gig of gigs) {
+    if (artist.gigs.some((g) => matches(g, gig))) {
+      report.known++;
+      continue;
+    }
+    const existing = report.hits.find(
+      (h) => h.artist === artist && matches(h.gig, gig),
+    );
+    if (existing) {
+      if (!existing.sources.includes(source.url))
+        existing.sources.push(source.url);
+      continue;
+    }
+    // Different spellings, festival start dates and multiple sets need a human decision.
+    const related = [
+      ...artist.gigs,
+      ...report.hits.filter((h) => h.artist === artist).map((h) => h.gig),
+    ].filter(
+      (g) =>
+        g.date === gig.date ||
+        (normalize(g.venue) === normalize(gig.venue) &&
+          Math.abs(Date.parse(g.date) - Date.parse(gig.date)) <= 4 * 86400000),
+    );
+    report.hits.push({ artist, gig, sources: [source.url], related });
+  }
+}
 export async function scan<T extends Artist>(
   artists: T[],
   read: (
@@ -71,34 +103,7 @@ export async function scan<T extends Artist>(
             " gigs · " +
             links.length +
             " links";
-          for (const gig of gigs) {
-            if (artist.gigs.some((g) => matches(g, gig))) {
-              report.known++;
-              continue;
-            }
-            const existing = report.hits.find(
-              (h) => h.artist === artist && matches(h.gig, gig),
-            );
-            if (existing) {
-              if (!existing.sources.includes(source.url))
-                existing.sources.push(source.url);
-              continue;
-            }
-            // Different spellings, festival start dates and multiple sets need a human decision.
-            const related = [
-              ...artist.gigs,
-              ...report.hits
-                .filter((h) => h.artist === artist)
-                .map((h) => h.gig),
-            ].filter(
-              (g) =>
-                g.date === gig.date ||
-                (normalize(g.venue) === normalize(gig.venue) &&
-                  Math.abs(Date.parse(g.date) - Date.parse(gig.date)) <=
-                    4 * 86400000),
-            );
-            report.hits.push({ artist, gig, sources: [source.url], related });
-          }
+          compareListings(report, artist, source, gigs);
         } catch (error) {
           log.failed = true;
           log.message = error instanceof Error ? error.message : String(error);

@@ -1,3 +1,4 @@
+import { identity, type Queue, type Decisions, type Proposal } from "./review";
 import { modeFor, manualOnly, type Mode } from "./modes.mjs";
 import { parseAgenda } from "./manual";
 import { scan, type Report } from "./scan";
@@ -13,7 +14,12 @@ import {
   signOut,
   sendPasswordResetEmail,
 } from "firebase/auth";
-import { getFirestore, doc, getDoc, writeBatch } from "firebase/firestore/lite";
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  runTransaction,
+} from "firebase/firestore/lite";
 import config from "./config.json";
 import "./style.css";
 
@@ -25,7 +31,15 @@ type Gig = {
   url: string;
   added: number;
 };
-type Source = { mode?: Mode; url: string; selector: string; status: string };
+type Source = {
+  weekly?: boolean;
+  lastChecked?: string;
+  lastSuccess?: string;
+  mode?: Mode;
+  url: string;
+  selector: string;
+  status: string;
+};
 type Artist = { name: string; sources: Source[]; gigs: Gig[] };
 type Result = {
   method?: string;
@@ -306,10 +320,154 @@ function ManualImport({
     </div>
   );
 }
+const queueDoc = doc(db, "private/codex");
+const decisionsDoc = doc(db, "private/codexDecisions");
+function ReviewRow({
+  proposal,
+  artist,
+  decide,
+}: {
+  proposal: Proposal;
+  artist: Artist;
+  decide: (state: "accepted" | "ignored") => void;
+}) {
+  const [edit, toggle] = useState(false);
+  const [draft, setDraft] = useState({
+    venue: proposal.venue,
+    city: proposal.city,
+    date: proposal.date,
+    country: proposal.country,
+    url: proposal.url,
+  });
+  const sameDay = artist.gigs.filter((g) => g.date === draft.date);
+  const duplicate = sameDay.some(
+    (g) => identity(artist.name, g) === identity(artist.name, draft),
+  );
+  const valid =
+    Object.values(draft).every((v) => v.trim()) &&
+    draft.date >= today &&
+    /^https:\/\//.test(draft.url) &&
+    URL.canParse(draft.url);
+  return (
+    <article className="border-t border-divider py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <strong>{proposal.artist}</strong> · {draft.date} · {draft.venue} ·{" "}
+          {draft.city}, {draft.country}
+          <a
+            className="ml-2 text-accent"
+            target="_blank"
+            rel="noreferrer"
+            href={proposal.url}
+          >
+            {new URL(proposal.url).hostname} ↗
+          </a>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className={primary}
+            type="button"
+            disabled={!valid || duplicate}
+            onClick={() => {
+              artist.gigs.push({ ...draft, added: Date.now() });
+              decide("accepted");
+            }}
+          >
+            Accept
+          </button>
+          <button
+            className={button}
+            type="button"
+            onClick={() => toggle(!edit)}
+          >
+            {edit ? "Done" : "Edit"}
+          </button>
+          <button
+            className={button}
+            type="button"
+            onClick={() => decide("ignored")}
+          >
+            Ignore
+          </button>
+        </div>
+      </div>
+      {edit && (
+        <div className="flex flex-wrap gap-2 py-2">
+          {(Object.keys(draft) as (keyof typeof draft)[]).map((k) => (
+            <label key={k} className="grid gap-1 text-sm capitalize">
+              {k}
+              <input
+                className={field}
+                type={k === "date" ? "date" : "text"}
+                value={draft[k]}
+                onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      {!valid && (
+        <p className="text-orange-300">
+          Check all fields, date and HTTPS link.
+        </p>
+      )}
+      {sameDay.map((g, i) => (
+        <div className="text-orange-300" key={i}>
+          Already scheduled · {g.venue} · {g.city}
+        </div>
+      ))}
+    </article>
+  );
+}
 function Editor({ initial }: { initial: Artist[] }) {
   const [artists, set] = useState(initial),
     [msg, status] = useState(""),
     [busy, lock] = useState(false);
+  const [snapshot, remember] = useState(() => JSON.stringify(initial));
+  const [history, showHistory] = useState<
+    {
+      at: string;
+      checked: number;
+      issues: string[];
+      published: number;
+      review: number;
+    }[]
+  >([]);
+  const [queue, setQueue] = useState<Queue>();
+  const [fail, setFail] = useState(false);
+  const [decisions, choose] = useState<Decisions>({});
+  const [changed, dirty] = useState(false);
+  async function refresh() {
+    setFail(false);
+    try {
+      const [q, d, h] = await Promise.all([
+        getDoc(queueDoc),
+        getDoc(decisionsDoc),
+        getDoc(doc(db, "private/daily")),
+      ]);
+      showHistory(h.exists() ? JSON.parse(h.data().json) : []);
+      setQueue(
+        q.exists() ? JSON.parse(q.data().json) : { pending: [], runs: [] },
+      );
+      choose(d.exists() ? JSON.parse(d.data().json) : {});
+    } catch {
+      setFail(true);
+    }
+  }
+  useEffect(() => {
+    void refresh();
+  }, []);
+  const pending =
+    queue?.pending.filter(
+      (p) =>
+        !decisions[p.id] &&
+        p.date >= today &&
+        artists.some(
+          (a) =>
+            a.name === p.artist &&
+            !a.gigs.some((g) => identity(a.name, g) === p.id),
+        ),
+    ) || [];
   const [results, show] = useState<Record<string, Result>>({});
   function update() {
     setReport(undefined);
@@ -319,12 +477,42 @@ function Editor({ initial }: { initial: Artist[] }) {
   async function save() {
     lock(true);
     try {
-      const batch = writeBatch(db);
-      batch.set(privateDoc, { json: JSON.stringify(artists) });
-      batch.set(dashboard, {
-        json: JSON.stringify(artists.map(({ name, gigs }) => ({ name, gigs }))),
+      const actions = { ...decisions };
+      // Keep corrected or removed listings from being restored by the next run.
+      for (const previous of JSON.parse(snapshot) as Artist[]) {
+        const artist = artists.find((a) => a.name === previous.name);
+        if (!artist) continue;
+        for (const g of previous.gigs) {
+          const id = identity(previous.name, g);
+          if (
+            !artist.gigs.some(
+              (current) => identity(artist.name, current) === id,
+            )
+          )
+            actions[id] = "ignored";
+        }
+      }
+      await runTransaction(db, async (batch) => {
+        const latest = await batch.get(privateDoc);
+        if (latest.data()?.json !== snapshot)
+          throw Error(
+            "A newer scan or edit was saved. Reload before editing again.",
+          );
+        batch.set(privateDoc, { json: JSON.stringify(artists) });
+        batch.set(dashboard, {
+          json: JSON.stringify(
+            artists.map(({ name, gigs }) => ({ name, gigs })),
+          ),
+        });
+        if (
+          changed ||
+          Object.keys(actions).length > Object.keys(decisions).length
+        )
+          batch.set(decisionsDoc, { json: JSON.stringify(actions) });
       });
-      await batch.commit();
+      choose(actions);
+      remember(JSON.stringify(artists));
+      dirty(false);
       status("Saved");
     } catch (e) {
       status(String(e));
@@ -406,6 +594,93 @@ function Editor({ initial }: { initial: Artist[] }) {
             </button>
             {busy ? "Working…" : msg}
           </div>
+          <section className="my-4 rounded-lg border border-divider bg-row p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-accent">
+                Pending gigs {queue && "(" + pending.length + ")"}
+              </strong>
+              <button
+                className={button}
+                type="button"
+                disabled={changed}
+                onClick={refresh}
+              >
+                Refresh
+              </button>
+            </div>
+            {fail ? (
+              <p role="alert">Could not load scan results. Try refresh.</p>
+            ) : !queue ? (
+              <p>Loading…</p>
+            ) : (
+              <>
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  {(
+                    [
+                      ["Daily · 06:00", history],
+                      ["Codex · Sunday 10:00", queue.runs],
+                    ] as const
+                  ).map(([label, runs]) => (
+                    <details
+                      key={label}
+                      className="rounded border border-divider p-3"
+                    >
+                      <summary className="cursor-pointer text-sm">
+                        {label}
+                        <div className="mt-2 text-muted">
+                          {runs[0]
+                            ? new Date(runs[0].at).toLocaleString("en-GB", {
+                                timeZone: "Europe/Amsterdam",
+                              }) +
+                              " · " +
+                              runs[0].issues.length +
+                              " issues"
+                            : "No runs yet"}
+                        </div>
+                      </summary>
+                      {runs.map((r) => (
+                        <div
+                          key={r.at}
+                          className="border-t border-divider py-2 text-sm"
+                        >
+                          {new Date(r.at).toLocaleString("en-GB", {
+                            timeZone: "Europe/Amsterdam",
+                          })}{" "}
+                          · {r.checked} sources · {r.published ?? 0} published ·{" "}
+                          {r.review ?? ("added" in r ? r.added : 0)} for review
+                          {r.issues.map((v, i) => (
+                            <p key={i} className="text-orange-300">
+                              {v}
+                            </p>
+                          ))}
+                        </div>
+                      ))}
+                    </details>
+                  ))}
+                </div>
+                <p className={note}>
+                  Clear matches publish automatically. Times are in Amsterdam
+                  time.
+                </p>
+                <p className={note}>
+                  Accept adds a gig to your draft. Save & publish applies your
+                  choices, including ignored gigs.
+                </p>
+                {pending.map((p) => (
+                  <ReviewRow
+                    key={p.id}
+                    proposal={p}
+                    artist={artists.find((a) => a.name === p.artist)!}
+                    decide={(state) => {
+                      choose({ ...decisions, [p.id]: state });
+                      dirty(true);
+                      update();
+                    }}
+                  />
+                ))}
+              </>
+            )}
+          </section>
           {report && (
             <section className="my-4 rounded-lg border border-divider bg-row p-4">
               <div
@@ -563,23 +838,30 @@ function Editor({ initial }: { initial: Artist[] }) {
                       <select
                         className={field}
                         aria-label="Source mode"
-                        value={modeFor(s)}
-                        disabled={manualOnly(s.url)}
+                        value={
+                          manualOnly(s.url) && s.weekly !== false
+                            ? "codex"
+                            : modeFor(s)
+                        }
                         onChange={(e) => {
-                          s.mode = e.target.value as Mode;
+                          if (manualOnly(s.url)) {
+                            s.weekly = e.target.value === "codex";
+                            s.mode = "manual";
+                          } else s.mode = e.target.value as Mode;
                           s.status = "Untested";
                           update();
                         }}
                       >
-                        <option value="auto">
-                          {import.meta.env.DEV ? "Auto" : "Auto (HTML only)"}
-                        </option>
-                        <option value="html">HTML</option>
-                        <option disabled={!import.meta.env.DEV} value="browser">
-                          {import.meta.env.DEV
-                            ? "Browser"
-                            : "Browser (local only)"}
-                        </option>
+                        {manualOnly(s.url) ? (
+                          <option value="codex">Codex · weekly</option>
+                        ) : (
+                          <>
+                            {" "}
+                            <option value="auto">Auto</option>
+                            <option value="html">HTML</option>
+                            <option value="browser">Browser</option>
+                          </>
+                        )}
                         <option value="manual">Manual</option>
                       </select>
                       {(["url", "selector"] as const)
@@ -631,7 +913,12 @@ function Editor({ initial }: { initial: Artist[] }) {
                         update={update}
                       />
                     ) : (
-                      <p className={note}>{s.status}</p>
+                      <p className={note}>
+                        {s.status}{" "}
+                        {s.lastSuccess &&
+                          " · Last success " +
+                            new Date(s.lastSuccess).toLocaleString("en-GB")}
+                      </p>
                     )}
                     {r && (
                       <>

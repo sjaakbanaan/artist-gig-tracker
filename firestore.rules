@@ -7,13 +7,20 @@ service cloud.firestore {
         && request.auth.token.email == '__ADMIN_EMAIL__';
     }
 
+    function worker() {
+      return request.auth != null && request.auth.uid == '6s3kCuW1AueQc7Uj6UAde8jjERo2';
+    }
+
     match /private/{doc} {
       allow read, write: if admin();
+      allow get: if worker() && doc in ['artists', 'codex', 'codexDecisions', 'daily'];
+      allow create, update: if worker() && doc in ['artists', 'codex', 'daily'];
     }
 
     match /public/dashboard {
       allow read: if true;
       allow write: if admin();
+      allow create, update: if worker();
     }
   }
 }

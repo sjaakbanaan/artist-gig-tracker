@@ -1,0 +1,73 @@
+import { initializeApp, deleteApp } from "firebase/app";
+import {
+  initializeAuth,
+  inMemoryPersistence,
+  signInWithEmailAndPassword,
+} from "firebase/auth";
+import {
+  doc,
+  getDoc,
+  getFirestore,
+  runTransaction,
+} from "firebase/firestore/lite";
+import config from "../config.json" with { type: "json" };
+import { randomUUID } from "node:crypto";
+
+export function credentials() {
+  return JSON.parse(
+    Buffer.from(process.env.TRACKER_WORKER, "base64").toString(),
+  );
+}
+const parse = (snapshot, fallback) =>
+  snapshot.exists() ? JSON.parse(snapshot.data().json) : fallback;
+const pack = (data) => {
+  const json = JSON.stringify(data);
+  if (Buffer.byteLength(json) > 1000000) throw Error("Firestore document full");
+  return { json };
+};
+export async function connect(account, fn) {
+  const app = initializeApp(config, randomUUID());
+  try {
+    const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+    const { user } = await signInWithEmailAndPassword(
+      auth,
+      account.email,
+      account.password,
+    );
+    if (user.uid !== account.uid) throw Error("Worker UID mismatch");
+    const db = getFirestore(app);
+    const artists = doc(db, "private/artists"),
+      queue = doc(db, "private/codex"),
+      daily = doc(db, "private/daily"),
+      decisions = doc(db, "private/codexDecisions");
+    return await fn({
+      artists: async () => parse(await getDoc(artists), []),
+      daily: async () => parse(await getDoc(daily), []),
+      commit: (apply) =>
+        runTransaction(db, async (tx) => {
+          const [a, q, d, h] = await Promise.all(
+            [artists, queue, decisions, daily].map((ref) => tx.get(ref)),
+          );
+          const state = {
+            artists: parse(a, null),
+            queue: parse(q, { pending: [], runs: [] }),
+            decisions: parse(d, {}),
+            history: parse(h, []),
+          };
+          if (!state.artists) throw Error("Missing artist list");
+          const result = apply(state);
+          if (!result) return;
+          tx.set(artists, pack(state.artists));
+          tx.set(queue, pack(state.queue));
+          tx.set(daily, pack(state.history.slice(0, 60)));
+          tx.set(
+            doc(db, "public/dashboard"),
+            pack(state.artists.map(({ name, gigs }) => ({ name, gigs }))),
+          );
+          return result;
+        }),
+    });
+  } finally {
+    await deleteApp(app);
+  }
+}
