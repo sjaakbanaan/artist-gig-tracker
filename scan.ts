@@ -28,11 +28,31 @@ const normalize = (s: string) =>
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]/gu, "");
-function matches(a: EventData, b: EventData) {
+const genericWords = new Set([
+  "the", "de", "het", "club", "festival", "hall", "arena", "stage",
+  "live", "music", "room", "park", "theatre", "center", "centre",
+]);
+
+function venueWords(venue: string) {
+  return new Set(
+    venue.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length >= 3 && !genericWords.has(word)),
+  );
+}
+
+export function matches(a: EventData, b: EventData) {
+  if (a.date !== b.date || normalize(a.city) !== normalize(b.city)) return false;
+  if (normalize(a.venue) === normalize(b.venue)) return true;
+
+  const left = venueWords(a.venue);
+  const right = venueWords(b.venue);
+  const overlap = [...left].filter((word) => right.has(word));
+  // A distinctive name can stand alone, but "Club" or a year cannot.
   return (
-    a.date === b.date &&
-    normalize(a.city) === normalize(b.city) &&
-    normalize(a.venue) === normalize(b.venue)
+    overlap.some((word) => /\p{L}/u.test(word) && word !== normalize(a.city)) &&
+    (overlap.length >= 2 || overlap.some((word) => word.length >= 4)) &&
+    overlap.length >= Math.min(left.size, right.size) * 0.6
   );
 }
 export function compareListings(
@@ -71,6 +91,7 @@ export async function scan<T extends Artist>(
   artists: T[],
   read: (
     source: T["sources"][number],
+    artist: string,
   ) => Promise<{ gigs: EventData[]; links: unknown[]; method?: string }>,
   progress: (report: Report) => void = () => {},
 ) {
@@ -96,7 +117,7 @@ export async function scan<T extends Artist>(
         log.message = "Manual · skipped";
       } else
         try {
-          const { gigs, links, method } = await read(source);
+          const { gigs, links, method } = await read(source, artist.name);
           log.message =
             (method ? method + " · " : "") +
             gigs.length +

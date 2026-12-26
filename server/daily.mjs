@@ -1,5 +1,5 @@
 import { modeFor } from '../modes.mjs';
-import { localDate, publish } from './publish.mjs';
+import { listing, localDate, publish } from './publish.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export function due(now) {
@@ -87,15 +87,7 @@ export function finish(state, results, day, force = false) {
       continue;
     }
     source.lastSuccess = at;
-    for (const g of r.gigs)
-      items.push({
-        ...g,
-        artist: r.artist,
-        source: r.url,
-        uncertain:
-          g.performers?.length &&
-          !g.performers.some((n) => n.toLowerCase() === r.artist.toLowerCase()),
-      });
+    for (const g of r.gigs) items.push(listing(r.artist, r.url, g));
   }
   const summary = publish(state, items, day);
   const run = { day, at, checked, issues, ...summary };

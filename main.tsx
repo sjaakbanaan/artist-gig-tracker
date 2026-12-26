@@ -1,8 +1,9 @@
 import { identity, type Queue, type Decisions, type Proposal } from "./review";
 import { modeFor, manualOnly, type Mode } from "./modes.mjs";
 import { parseAgenda } from "./manual";
-import { scan, type Report } from "./scan";
-import { useState, useEffect, Fragment } from "react";
+import type { Report } from "./scan";
+import { collectManual, publishManual } from "./server/manual.mjs";
+import { useState, useEffect, useRef, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { initializeApp } from "firebase/app";
 import {
@@ -262,16 +263,6 @@ function ManualImport({
   const valid = /^https:\/\//.test(source.url);
   return (
     <div className="mt-3 rounded-md border border-divider p-3">
-      {valid && (
-        <a
-          href={source.url}
-          target="_blank"
-          rel="noreferrer"
-          className="text-accent"
-        >
-          Open agenda ↗
-        </a>
-      )}
       <p className={note}>
         Paste one show per line. Use date | venue | city | country, or three
         lines with date, venue and city, country. Include the year.
@@ -420,6 +411,7 @@ function ReviewRow({
   );
 }
 function Editor({ initial }: { initial: Artist[] }) {
+  const focusArtist = useRef<number | null>(null);
   const [artists, set] = useState(initial),
     [msg, status] = useState(""),
     [busy, lock] = useState(false);
@@ -535,10 +527,52 @@ function Editor({ initial }: { initial: Artist[] }) {
     if (!res.ok) throw Error(data.error);
     return data;
   }
+  type Publication = ReturnType<typeof publishManual<Artist>>;
+  const [publication, setPublication] = useState<Publication>();
+  const [scanError, setScanError] = useState("");
   async function scanAll() {
+    if (changed || JSON.stringify(artists) !== snapshot) {
+      status("Save & publish your changes before scanning.");
+      return;
+    }
+    setPublication(undefined);
+    setScanError("");
+    status("");
     lock(true);
     try {
-      await scan(artists, preview, setReport);
+      const items = await collectManual(artists, preview, setReport);
+      const result = await runTransaction(db, async (batch) => {
+        const [latest, q, d] = await Promise.all([
+          batch.get(privateDoc), batch.get(queueDoc), batch.get(decisionsDoc),
+        ]);
+        if (latest.data()?.json !== snapshot)
+          throw Error("Artists changed during the scan. Reload and scan again.");
+        const next = publishManual<Artist>(
+          snapshot, items,
+          q.exists() ? JSON.parse(q.data().json) : { pending: [], runs: [] },
+          d.exists() ? JSON.parse(d.data().json) : {},
+        );
+        if (next.summary.published) {
+          batch.set(privateDoc, { json: JSON.stringify(next.artists) });
+          batch.set(dashboard, {
+            json: JSON.stringify(next.artists.map(({ name, gigs }) => ({ name, gigs }))),
+          });
+        }
+        const queueJson = JSON.stringify(next.queue);
+        if (next.summary.review || (q.exists() && q.data().json !== queueJson))
+          batch.set(queueDoc, { json: queueJson });
+        return next;
+      });
+      set(result.artists);
+      remember(JSON.stringify(result.artists));
+      setQueue(result.queue);
+      setFail(false);
+      choose(result.decisions);
+      setPublication(result);
+      status(`${result.summary.published} published · ${result.summary.review} for review`);
+    } catch (error) {
+      setScanError(String(error));
+      status("Scan failed. Check the scan report.");
     } finally {
       lock(false);
     }
@@ -577,12 +611,14 @@ function Editor({ initial }: { initial: Artist[] }) {
         }}
       >
         <fieldset disabled={busy}>
-          <div className="sticky top-0 bg-black py-3 flex gap-2 items-center">
+          <div className="sticky top-0 bg-black py-3 flex flex-wrap gap-2 items-center">
             <button
               className={button}
               type="button"
               onClick={() => {
-                artists.push({ name: "", sources: [], gigs: [] });
+                const blank = artists.findIndex((artist) => !artist.name.trim());
+                focusArtist.current = blank < 0 ? artists.length : blank;
+                if (blank < 0) artists.push({ name: "", sources: [], gigs: [] });
                 update();
               }}
             >
@@ -602,7 +638,7 @@ function Editor({ initial }: { initial: Artist[] }) {
               <button
                 className={button}
                 type="button"
-                disabled={changed}
+                disabled={changed || busy}
                 onClick={refresh}
               >
                 Refresh
@@ -688,13 +724,13 @@ function Editor({ initial }: { initial: Artist[] }) {
                 className="flex flex-wrap justify-between gap-2"
               >
                 <strong>
-                  {report.checked === report.total
-                    ? "Scan complete"
+                  {scanError ? "Scan failed" : publication ? "Scan complete" : report.checked === report.total
+                    ? "Publishing…"
                     : "Scanning…"}{" "}
                   · {report.checked}/{report.total} sources
                 </strong>
                 <span className="text-orange-300">
-                  {report.manual} manual ·{" "}
+                  {report.manual} manual or weekly skipped ·{" "}
                   {report.logs.filter((l) => l.failed).length} failed
                 </span>
               </div>
@@ -703,75 +739,29 @@ function Editor({ initial }: { initial: Artist[] }) {
                 value={report.checked}
                 max={report.total || 1}
               />
-              <p className={note}>
-                Read-only scan · {report.known} known listings skipped. Add gigs
-                to your draft, then use Save & publish to update the dashboard.
-              </p>
-              {[false, true].map((review) => {
-                const hits = report.hits.filter(
-                  (h) => Boolean(h.related.length) === review,
-                );
-                return (
-                  <Fragment key={String(review)}>
-                    <h2 className={subheading}>
-                      {review ? "Possible duplicates" : "New gigs"} ·{" "}
-                      {hits.length}
-                    </h2>
-                    {hits.map(({ artist, gig, related, sources }, index) => (
-                      <div
-                        key={index}
-                        className="flex flex-wrap items-center justify-between gap-3 border-b border-divider py-3"
-                      >
-                        <div>
-                          <a
-                            className="hover:text-accent"
-                            href={gig.url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {gig.date} · <strong>{artist.name}</strong> ·{" "}
-                            {gig.venue} · {gig.city}, {gig.country} ↗
-                          </a>
-                          <div className="text-sm text-muted">
-                            {sources.map((url) => (
-                              <a
-                                key={url}
-                                className="mr-3 underline"
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {new URL(url).hostname}
-                              </a>
-                            ))}
-                          </div>
-                          {related.map((g, j) => (
-                            <div key={j} className="text-sm text-orange-300">
-                              Compare · {g.date} · {g.venue} · {g.city}
-                            </div>
-                          ))}
-                        </div>
-                        <button
-                          className={button}
-                          type="button"
-                          disabled={artist.gigs.includes(gig)}
-                          onClick={() => {
-                            artist.gigs.push(
-                              Object.assign(gig, { added: Date.now() }),
-                            );
-                            set([...artists]);
-                            status("Unsaved changes");
-                          }}
-                        >
-                          {artist.gigs.includes(gig)
-                            ? "Added"
-                            : "+ Add to draft"}
-                        </button>
-                      </div>
-                    ))}
-                  </Fragment>
-                );
-              })}
+              {scanError && <p role="alert">{scanError}</p>}
+              {publication && (
+                <>
+                  <p className={note}>
+                    {publication.summary.published} published ·{" "}
+                    {publication.summary.review} sent for review ·{" "}
+                    {publication.summary.known} known ·{" "}
+                    {publication.summary.skipped} other listings skipped
+                  </p>
+                  {publication.added.map(({ artist, gig }) => (
+                    <a
+                      key={identity(artist, gig)}
+                      className="block border-b border-divider py-3 hover:text-accent"
+                      href={gig.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {gig.date} · <strong>{artist}</strong> · {gig.venue} ·{" "}
+                      {gig.city}, {gig.country} ↗
+                    </a>
+                  ))}
+                </>
+              )}
               <details>
                 <summary className="cursor-pointer py-3">
                   Source results ({report.logs.length})
@@ -809,6 +799,13 @@ function Editor({ initial }: { initial: Artist[] }) {
                 className={field}
                 required
                 placeholder="Artist name"
+                ref={(input) => {
+                  if (!input || focusArtist.current !== i) return;
+                  focusArtist.current = null;
+                  input.closest("details")!.open = true;
+                  input.focus({ preventScroll: true });
+                  input.scrollIntoView({ block: "center" });
+                }}
                 value={a.name}
                 onChange={(e) => {
                   a.name = e.target.value;
@@ -829,6 +826,7 @@ function Editor({ initial }: { initial: Artist[] }) {
               </button>
               <h2 className={subheading}>Sources</h2>
               {a.sources.map((s, j) => {
+                const weekly = manualOnly(s.url) && s.weekly !== false;
                 const manual = modeFor(s) === "manual";
                 const r =
                   results[JSON.stringify([s.url, s.selector, modeFor(s)])];
@@ -838,11 +836,7 @@ function Editor({ initial }: { initial: Artist[] }) {
                       <select
                         className={field}
                         aria-label="Source mode"
-                        value={
-                          manualOnly(s.url) && s.weekly !== false
-                            ? "codex"
-                            : modeFor(s)
-                        }
+                        value={weekly ? "codex" : modeFor(s)}
                         onChange={(e) => {
                           if (manualOnly(s.url)) {
                             s.weekly = e.target.value === "codex";
@@ -864,27 +858,44 @@ function Editor({ initial }: { initial: Artist[] }) {
                         )}
                         <option value="manual">Manual</option>
                       </select>
-                      {(["url", "selector"] as const)
-                        .filter((k) => !manual || k === "url")
-                        .map((k) => (
-                          <input
-                            className={k === "url" ? field + " grow" : field}
-                            key={k}
-                            required={k === "url"}
-                            pattern={k === "url" ? "https://.+" : undefined}
-                            placeholder={
-                              k === "url"
-                                ? "https://…"
-                                : "CSS selector (optional)"
-                            }
-                            value={s[k]}
-                            onChange={(e) => {
-                              s[k] = e.target.value;
-                              s.status = "Untested";
-                              update();
-                            }}
-                          />
-                        ))}
+                      <div className="flex min-w-0 grow basis-60 items-center gap-2">
+                        <input
+                          className={field + " min-w-0 flex-1"}
+                          required
+                          pattern="https://.+"
+                          placeholder="https://…"
+                          value={s.url}
+                          onChange={(e) => {
+                            s.url = e.target.value;
+                            s.status = "Untested";
+                            update();
+                          }}
+                        />
+                        {s.url.startsWith("https://") && URL.canParse(s.url) && (
+                          <a
+                            href={s.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open source: ${s.url}`}
+                            title="Open source"
+                            className="grid size-10 place-items-center text-xl text-accent hover:text-white"
+                          >
+                            ↗
+                          </a>
+                        )}
+                      </div>
+                      {!manual && (
+                        <input
+                          className={field}
+                          placeholder="CSS selector (optional)"
+                          value={s.selector ?? ""}
+                          onChange={(e) => {
+                            s.selector = e.target.value;
+                            s.status = "Untested";
+                            update();
+                          }}
+                        />
+                      )}
                       {!manual && (
                         <button
                           className={button}
@@ -905,14 +916,15 @@ function Editor({ initial }: { initial: Artist[] }) {
                         Remove
                       </button>
                     </div>
-                    {manual ? (
+                    {manual && !weekly && (
                       <ManualImport
                         key={s.url}
                         artist={a}
                         source={s}
                         update={update}
                       />
-                    ) : (
+                    )}
+                    {!manual && (
                       <p className={note}>
                         {s.status}{" "}
                         {s.lastSuccess &&
