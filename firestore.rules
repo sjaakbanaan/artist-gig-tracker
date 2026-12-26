@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function admin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == '__ADMIN_EMAIL__';
+    }
+
+    match /private/{doc} {
+      allow read, write: if admin();
+    }
+
+    match /public/dashboard {
+      allow read: if true;
+      allow write: if admin();
+    }
+  }
+}
