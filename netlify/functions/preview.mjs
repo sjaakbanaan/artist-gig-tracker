@@ -1,3 +1,4 @@
+import { sourceUrl } from "../../partyflock.mjs";
 import { manualOnly } from "../../modes.mjs";
 import { extract } from "../../extract.mjs";
 import { get } from "node:https";
@@ -92,6 +93,7 @@ export default (req) =>
   );
 
 export async function previewSource({ url, selector, mode = "auto" }, render) {
+  url = sourceUrl(url);
   if (manualOnly(url) || mode === "manual") throw Error("Manual source");
   if (mode === "browser" && !render)
     throw Error("Browser mode requires yarn dev");

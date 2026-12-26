@@ -45,7 +45,7 @@ type Artist = { name: string; sources: Source[]; gigs: Gig[] };
 type Result = {
   method?: string;
   links: { title: string; href: string }[];
-  gigs: Gig[];
+  gigs: (Gig & { uncertain?: boolean })[];
   text: string;
 };
 const app = initializeApp(config),
@@ -569,17 +569,20 @@ function Editor({ initial }: { initial: Artist[] }) {
   type Publication = ReturnType<typeof publishManual<Artist>>;
   const [publication, setPublication] = useState<Publication>();
   const [scanError, setScanError] = useState("");
-  async function scanAll() {
+  const [scanName, setScanName] = useState("");
+  const scanPanel = useRef<HTMLElement>(null);
+  async function syncArtists(selected?: Artist) {
     if (changed || JSON.stringify(artists) !== snapshot) {
       status("Save & publish your changes before scanning.");
       return;
     }
+    setScanName(selected?.name ?? "");
     setPublication(undefined);
     setScanError("");
     status("");
     lock(true);
     try {
-      const items = await collectManual(artists, preview, setReport);
+      const items = await collectManual(selected ? [selected] : artists, preview, setReport);
       const result = await runTransaction(db, async (batch) => {
         const [latest, q, d] = await Promise.all([
           batch.get(privateDoc), batch.get(queueDoc), batch.get(decisionsDoc),
@@ -590,6 +593,8 @@ function Editor({ initial }: { initial: Artist[] }) {
           snapshot, items,
           q.exists() ? JSON.parse(q.data().json) : { pending: [], runs: [] },
           d.exists() ? JSON.parse(d.data().json) : {},
+          undefined,
+          selected?.name,
         );
         if (next.summary.published) {
           batch.set(privateDoc, { json: JSON.stringify(next.artists) });
@@ -664,7 +669,7 @@ function Editor({ initial }: { initial: Artist[] }) {
               + Artist
             </button>
             <button className={primary}>Save & publish</button>
-            <button type="button" className={button} onClick={scanAll}>
+            <button type="button" className={button} onClick={() => syncArtists()}>
               Scan all artists
             </button>
             {busy ? "Working…" : msg}
@@ -757,12 +762,13 @@ function Editor({ initial }: { initial: Artist[] }) {
             )}
           </section>
           {report && (
-            <section className="my-4 rounded-lg border border-divider bg-row p-4">
+            <section ref={scanPanel} className="scroll-mt-40 my-4 rounded-lg border border-divider bg-row p-4">
               <div
                 aria-live="polite"
                 className="flex flex-wrap justify-between gap-2"
               >
                 <strong>
+                  {scanName && scanName + " · "}
                   {scanError ? "Scan failed" : publication ? "Scan complete" : report.checked === report.total
                     ? "Publishing…"
                     : "Scanning…"}{" "}
@@ -851,6 +857,17 @@ function Editor({ initial }: { initial: Artist[] }) {
                   update();
                 }}
               />
+              <button
+                className={primary}
+                type="button"
+                disabled={!a.sources.some((s) => modeFor(s) !== "manual")}
+                onClick={() => {
+                  void syncArtists(a);
+                  requestAnimationFrame(() => scanPanel.current?.scrollIntoView());
+                }}
+              >
+                Sync artist
+              </button>{" "}
               <button
                 className={button}
                 type="button"
@@ -989,6 +1006,7 @@ function Editor({ initial }: { initial: Artist[] }) {
                         {r.gigs.map((g, n) => (
                           <div key={n}>
                             {g.date} · {g.city} · {g.venue}{" "}
+                            {g.uncertain && " · Check festival date "}
                             <button
                               className={button}
                               type="button"

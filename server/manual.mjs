@@ -13,10 +13,18 @@ export async function collectManual(artists, preview, progress) {
 }
 
 // Work on fresh copies on every Firestore transaction retry.
-export function publishManual(snapshot, items, queue, decisions, today) {
+export function publishManual(snapshot, items, queue, decisions, today, artistName) {
   const artists = JSON.parse(snapshot);
   const lengths = artists.map((a) => a.gigs.length);
-  const summary = publish({ artists, queue, decisions }, items, today);
+  const selected = artistName === undefined ? artists : artists.filter((a) => a.name === artistName);
+  if (artistName !== undefined && selected.length !== 1)
+    throw Error("Sync requires a unique artist name.");
+  const scoped = artistName === undefined ? queue : {
+    ...queue, pending: queue.pending.filter((p) => p.artist === artistName),
+  };
+  const summary = publish({ artists: selected, queue: scoped, decisions }, items, today);
+  if (scoped !== queue)
+    queue.pending = [...queue.pending.filter((p) => p.artist !== artistName), ...scoped.pending];
   const added = artists.flatMap((a, i) =>
     a.gigs.slice(lengths[i]).map((gig) => ({ artist: a.name, gig })),
   );

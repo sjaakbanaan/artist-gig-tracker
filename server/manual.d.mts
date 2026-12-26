@@ -14,6 +14,7 @@ export function publishManual<T extends Artist>(
   queue: Queue,
   decisions: Decisions,
   today?: string,
+  artistName?: string,
 ): {
   artists: T[];
   queue: Queue;

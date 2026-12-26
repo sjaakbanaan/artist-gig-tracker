@@ -1,3 +1,4 @@
+import { partyflockArtist, partyflockGigs } from "./partyflock.mjs";
 import { load } from "cheerio";
 export function extract(
   html,
@@ -12,6 +13,8 @@ export function extract(
     links = [];
   const root = selector ? $(selector) : $.root();
   if (!root.length) throw Error("Selector did not match");
+  if (partyflockArtist(url))
+    gigs.push(...partyflockGigs($, root, url, today));
   function walk(x) {
     if (!x || typeof x !== "object") return;
     const agency = x.date && x.link?.url && typeof x.location === "string";
