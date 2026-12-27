@@ -464,6 +464,7 @@ function Editor({ initial }: { initial: Artist[] }) {
   const [fail, setFail] = useState(false);
   const [decisions, choose] = useState<Decisions>({});
   const [changed, dirty] = useState(false);
+  const hasChanges = changed || JSON.stringify(artists) !== snapshot;
   const revision = useRef(0);
   const [report, setReport] = useState<ScanProgress>();
   const [completed, setCompleted] = useState<SavedScan>();
@@ -524,6 +525,7 @@ function Editor({ initial }: { initial: Artist[] }) {
     status("Unsaved changes");
   }
   async function save() {
+    if (busy || !hasChanges) return;
     lock(true);
     try {
       const actions = { ...decisions };
@@ -587,7 +589,7 @@ function Editor({ initial }: { initial: Artist[] }) {
   }
   const scanPanel = useRef<HTMLElement>(null);
   async function syncArtists(selected?: Artist, retry = false) {
-    if (changed || JSON.stringify(artists) !== snapshot) {
+    if (hasChanges) {
       status("Save & publish your changes before scanning.");
       return;
     }
@@ -708,11 +710,16 @@ function Editor({ initial }: { initial: Artist[] }) {
             >
               + Artist
             </button>
-            <button className={primary}>Save & publish</button>
+            <button
+              className={primary + " disabled:cursor-not-allowed"}
+              disabled={!hasChanges}
+            >
+              Save & publish
+            </button>
             <button type="button" className={button} onClick={() => syncArtists()}>
               Scan all artists
             </button>
-            {busy ? "Working…" : msg}
+            {busy ? "Working…" : !hasChanges && msg === "Unsaved changes" ? "" : msg}
           </div>
           <section className="my-4 rounded-lg border border-divider bg-row p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
