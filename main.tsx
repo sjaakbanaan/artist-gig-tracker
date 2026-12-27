@@ -1,7 +1,9 @@
+import { cacheDashboard, watchDashboard, type Gig, type PublicArtist } from "./dashboardCache";
+import { sourceLinks } from "./sourceLinks";
 import { identity, type Queue, type Decisions, type Proposal } from "./review";
 import { modeFor, manualOnly, type Mode } from "./modes.mjs";
 import { parseAgenda } from "./manual";
-import type { Report } from "./scan";
+import { retryArtists, scanProgress, type ScanProgress } from "./scan";
 import { collectManual, publishManual } from "./server/manual.mjs";
 import { useState, useEffect, useRef, Fragment } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,7 +11,6 @@ import { initializeApp } from "firebase/app";
 import {
   getAuth,
   onAuthStateChanged,
-  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendEmailVerification,
   signOut,
@@ -24,14 +25,6 @@ import {
 import config from "./config.json";
 import "./style.css";
 
-type Gig = {
-  date: string;
-  venue: string;
-  city: string;
-  country: string;
-  url: string;
-  added: number;
-};
 type Source = {
   weekly?: boolean;
   lastChecked?: string;
@@ -99,7 +92,8 @@ function hashCountry() {
   return /^[a-z]{2}$/i.test(hash) ? countryCodes.get(hash.toLowerCase()) ?? "" : "";
 }
 
-function Board({ artists }: { artists: Artist[] }) {
+function Board({ artists }: { artists: PublicArtist[] }) {
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
   const [filters, set] = useState(() => ["", hashCountry(), "", ""]);
   useEffect(() => {
     function syncCountry() {
@@ -243,11 +237,7 @@ function Login() {
             await sendPasswordResetEmail(auth, email);
             return set("Check your email.");
           }
-          const { user } = await (
-            mode === "create"
-              ? createUserWithEmailAndPassword
-              : signInWithEmailAndPassword
-          )(auth, email, pw);
+          const { user } = await signInWithEmailAndPassword(auth, email, pw);
           if (!user.emailVerified) {
             await sendEmailVerification(user);
             await signOut(auth);
@@ -278,9 +268,6 @@ function Login() {
         minLength={10}
       />
       <button className={primary}>Sign in</button>
-      <button className={button} id="create">
-        First visit · Create account
-      </button>
       <button className={button} id="reset">
         Reset password
       </button>
@@ -350,6 +337,14 @@ function ManualImport({
     </div>
   );
 }
+const manualDoc = doc(db, "private/manual");
+type ScanSummary = Pick<ReturnType<typeof publishManual<Artist>>, "summary" | "added">;
+type SavedScan = {
+  at: string;
+  name: string;
+  progress: ScanProgress;
+  publication: ScanSummary;
+};
 const queueDoc = doc(db, "private/codex");
 const decisionsDoc = doc(db, "private/codexDecisions");
 function ReviewRow({
@@ -450,6 +445,7 @@ function ReviewRow({
   );
 }
 function Editor({ initial }: { initial: Artist[] }) {
+  const [pasteTargets] = useState(() => new WeakSet<Artist>());
   const focusArtist = useRef<number | null>(null);
   const [artists, set] = useState(initial),
     [msg, status] = useState(""),
@@ -468,14 +464,37 @@ function Editor({ initial }: { initial: Artist[] }) {
   const [fail, setFail] = useState(false);
   const [decisions, choose] = useState<Decisions>({});
   const [changed, dirty] = useState(false);
+  const revision = useRef(0);
+  const [report, setReport] = useState<ScanProgress>();
+  const [completed, setCompleted] = useState<SavedScan>();
+  const [scanName, setScanName] = useState("");
+  const [scanError, setScanError] = useState("");
+  const [onlyFailed, filterFailed] = useState(false);
+  const sourceResults = useRef<HTMLDetailsElement>(null);
+  const publication = completed?.publication;
+  const failed = report?.logs.filter((log) => log.failed) ?? [];
+  const visibleLogs = onlyFailed ? failed : [
+    ...failed, ...(report?.logs.filter((log) => !log.failed) ?? []),
+  ];
+  function displayScan(saved: SavedScan) {
+    setCompleted(saved);
+    setReport(saved.progress);
+    setScanName(saved.name);
+    setScanError("");
+    filterFailed(false);
+  }
   async function refresh() {
+    const version = ++revision.current;
     setFail(false);
     try {
-      const [q, d, h] = await Promise.all([
+      const [q, d, h, manual] = await Promise.all([
         getDoc(queueDoc),
         getDoc(decisionsDoc),
         getDoc(doc(db, "private/daily")),
+        getDoc(manualDoc),
       ]);
+      if (version !== revision.current) return;
+      if (manual.exists()) displayScan(JSON.parse(manual.data().json));
       showHistory(h.exists() ? JSON.parse(h.data().json) : []);
       setQueue(
         q.exists() ? JSON.parse(q.data().json) : { pending: [], runs: [] },
@@ -501,7 +520,6 @@ function Editor({ initial }: { initial: Artist[] }) {
     ) || [];
   const [results, show] = useState<Record<string, Result>>({});
   function update() {
-    setReport(undefined);
     set([...artists]);
     status("Unsaved changes");
   }
@@ -541,7 +559,9 @@ function Editor({ initial }: { initial: Artist[] }) {
         )
           batch.set(decisionsDoc, { json: JSON.stringify(actions) });
       });
+      cacheDashboard(artists);
       choose(actions);
+      artists.forEach((artist) => pasteTargets.delete(artist));
       remember(JSON.stringify(artists));
       dirty(false);
       status("Saved");
@@ -551,7 +571,6 @@ function Editor({ initial }: { initial: Artist[] }) {
       lock(false);
     }
   }
-  const [report, setReport] = useState<Report>();
   async function preview(
     s: Pick<Source, "url" | "selector" | "mode">,
   ): Promise<Result> {
@@ -566,23 +585,32 @@ function Editor({ initial }: { initial: Artist[] }) {
     if (!res.ok) throw Error(data.error);
     return data;
   }
-  type Publication = ReturnType<typeof publishManual<Artist>>;
-  const [publication, setPublication] = useState<Publication>();
-  const [scanError, setScanError] = useState("");
-  const [scanName, setScanName] = useState("");
   const scanPanel = useRef<HTMLElement>(null);
-  async function syncArtists(selected?: Artist) {
+  async function syncArtists(selected?: Artist, retry = false) {
     if (changed || JSON.stringify(artists) !== snapshot) {
       status("Save & publish your changes before scanning.");
       return;
     }
-    setScanName(selected?.name ?? "");
-    setPublication(undefined);
+    const targets = retry ? retryArtists(artists, failed) : selected ? [selected] : artists;
+    if (!targets.length) {
+      status("No failed sources are still available to retry.");
+      return;
+    }
+    revision.current++;
+    const name = retry ? "Retry failed" : selected?.name ?? "All artists";
+    setScanName(name);
+    setCompleted(undefined);
+    filterFailed(false);
+    if (sourceResults.current) sourceResults.current.open = false;
     setScanError("");
     status("");
     lock(true);
     try {
-      const items = await collectManual(selected ? [selected] : artists, preview, setReport);
+      let progress: ScanProgress = { total: 0, checked: 0, manual: 0, logs: [] };
+      const items = await collectManual(targets, preview, (value) => {
+        progress = scanProgress(value);
+        setReport(progress);
+      });
       const result = await runTransaction(db, async (batch) => {
         const [latest, q, d] = await Promise.all([
           batch.get(privateDoc), batch.get(queueDoc), batch.get(decisionsDoc),
@@ -605,14 +633,22 @@ function Editor({ initial }: { initial: Artist[] }) {
         const queueJson = JSON.stringify(next.queue);
         if (next.summary.review || (q.exists() && q.data().json !== queueJson))
           batch.set(queueDoc, { json: queueJson });
-        return next;
+        const saved: SavedScan = {
+          at: new Date().toISOString(),
+          name,
+          progress,
+          publication: { summary: next.summary, added: next.added },
+        };
+        batch.set(manualDoc, { json: JSON.stringify(saved) });
+        return { ...next, saved };
       });
+      if (result.summary.published) cacheDashboard(result.artists);
       set(result.artists);
       remember(JSON.stringify(result.artists));
       setQueue(result.queue);
       setFail(false);
       choose(result.decisions);
-      setPublication(result);
+      displayScan(result.saved);
       status(`${result.summary.published} published · ${result.summary.review} for review`);
     } catch (error) {
       setScanError(String(error));
@@ -662,7 +698,11 @@ function Editor({ initial }: { initial: Artist[] }) {
               onClick={() => {
                 const blank = artists.findIndex((artist) => !artist.name.trim());
                 focusArtist.current = blank < 0 ? artists.length : blank;
-                if (blank < 0) artists.push({ name: "", sources: [], gigs: [] });
+                if (blank < 0) {
+                  const artist = { name: "", sources: [], gigs: [] };
+                  pasteTargets.add(artist);
+                  artists.push(artist);
+                }
                 update();
               }}
             >
@@ -774,11 +814,37 @@ function Editor({ initial }: { initial: Artist[] }) {
                     : "Scanning…"}{" "}
                   · {report.checked}/{report.total} sources
                 </strong>
-                <span className="text-orange-300">
-                  {report.manual} manual or weekly skipped ·{" "}
-                  {report.logs.filter((l) => l.failed).length} failed
-                </span>
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="text-muted">{report.manual} manual or weekly skipped</span>
+                  {failed.length ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cursor-pointer text-orange-300 underline underline-offset-4"
+                        onClick={() => {
+                          filterFailed(true);
+                          if (sourceResults.current) {
+                            sourceResults.current.open = true;
+                            sourceResults.current.scrollIntoView();
+                          }
+                        }}
+                      >
+                        {failed.length} failed
+                      </button>
+                      <button type="button" className={button} onClick={() => syncArtists(undefined, true)}>
+                        Retry failed
+                      </button>
+                    </>
+                  ) : <span>0 failed</span>}
+                </div>
               </div>
+              {completed && (
+                <p className="text-sm text-muted">
+                  Last manual scan · {new Date(completed.at).toLocaleString("en-GB", {
+                    timeZone: "Europe/Amsterdam",
+                  })} (Amsterdam)
+                </p>
+              )}
               <progress
                 className="w-full accent-accent"
                 value={report.checked}
@@ -807,11 +873,16 @@ function Editor({ initial }: { initial: Artist[] }) {
                   ))}
                 </>
               )}
-              <details>
+              <details ref={sourceResults} className="scroll-mt-40">
                 <summary className="cursor-pointer py-3">
-                  Source results ({report.logs.length})
+                  {onlyFailed ? "Failed sources" : "Source results"} ({visibleLogs.length})
                 </summary>
-                {report.logs.map((l, i) => (
+                {onlyFailed && (
+                  <button type="button" className={button} onClick={() => filterFailed(false)}>
+                    Show all sources
+                  </button>
+                )}
+                {visibleLogs.map((l, i) => (
                   <div
                     key={i}
                     className="flex flex-wrap justify-between gap-2 border-t border-divider py-2 text-sm"
@@ -825,7 +896,7 @@ function Editor({ initial }: { initial: Artist[] }) {
                       {l.artist} · {l.url}
                     </a>
                     <span
-                      className={l.failed ? "text-orange-300" : "text-muted"}
+                      className={"wrap-anywhere " + (l.failed ? "text-orange-300" : "text-muted")}
                     >
                       {l.message}
                     </span>
@@ -881,6 +952,35 @@ function Editor({ initial }: { initial: Artist[] }) {
                 Delete artist
               </button>
               <h2 className={subheading}>Sources</h2>
+              {pasteTargets.has(a) && (
+                <label className="my-4 block text-sm">
+                  Paste multiple links
+                  <textarea
+                    className={field + " mt-2 block w-full"}
+                    rows={3}
+                    placeholder="Paste text, a comma-separated list or one URL per line"
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      const urls = sourceLinks(
+                        e.clipboardData.getData("text/plain"),
+                        a.sources.map((source) => source.url),
+                      );
+                      if (!urls.length) {
+                        status("No new links found. Paste URLs starting with https:// or www.");
+                        return;
+                      }
+                      for (const url of urls) {
+                        const empty = a.sources.find((source) => !source.url.trim());
+                        if (empty) empty.url = url;
+                        else a.sources.push({ url, selector: "", status: "Untested" });
+                      }
+                      pasteTargets.delete(a);
+                      update();
+                      status(`${urls.length} new source(s) · Unsaved changes`);
+                    }}
+                  />
+                </label>
+              )}
               {a.sources.map((s, j) => {
                 const weekly = manualOnly(s.url) && s.weekly !== false;
                 const manual = modeFor(s) === "manual";
@@ -1099,16 +1199,14 @@ function Editor({ initial }: { initial: Artist[] }) {
 }
 function App() {
   const [data, set] = useState<Artist[]>(),
+    [publicData, setPublicData] = useState<PublicArtist[]>(),
     [msg, status] = useState("Loading…");
   useEffect(() => {
+    if (!admin) return watchDashboard(load, setPublicData, status);
     const read = () =>
       load()
         .then(set)
         .catch(() => status("Unable to load. Check your account permissions."));
-    if (!admin) {
-      void read();
-      return;
-    }
     return onAuthStateChanged(auth, (u) => {
       if (u?.emailVerified) void read();
       else {
@@ -1138,12 +1236,13 @@ function App() {
           )}
         </nav>
       </header>
-      {data ? (
-        admin ? (
-          <Editor initial={data} />
-        ) : (
-          <Board artists={data} />
-        )
+      {!admin ? (
+        <>
+          {msg && (!publicData || msg !== "Loading…") && <p role="status">{msg}</p>}
+          {publicData && <Board artists={publicData} />}
+        </>
+      ) : data ? (
+        <Editor initial={data} />
       ) : msg ? (
         <p className={note}>{msg}</p>
       ) : (

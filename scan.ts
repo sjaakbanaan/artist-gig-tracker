@@ -20,7 +20,7 @@ export type Report = {
   known: number;
   manual: number;
   hits: Finding[];
-  logs: { artist: string; url: string; message: string; failed: boolean }[];
+  logs: { artist: string; url: string; selector: string; message: string; failed: boolean }[];
 };
 const normalize = (s: string) =>
   s
@@ -109,6 +109,7 @@ export async function scan<T extends Artist>(
       const log = {
         artist: artist.name,
         url: source.url,
+        selector: source.selector || "",
         message: "",
         failed: false,
       };
@@ -136,4 +137,26 @@ export async function scan<T extends Artist>(
     }
   }
   return report;
+}
+
+export type ScanProgress = Pick<Report, "total" | "checked" | "manual" | "logs">;
+
+export function scanProgress({ total, checked, manual, logs }: Report): ScanProgress {
+  return { total, checked, manual, logs: [...logs] };
+}
+
+export function retryArtists<T extends Artist>(artists: T[], logs: Report["logs"]) {
+  const failures = logs.filter((log) => log.failed);
+  return artists.map((artist) => ({
+    ...artist,
+    sources: artist.sources.filter((source) => {
+      if (modeFor(source) === "manual") return false;
+      const matching = failures.filter((log) =>
+        log.artist === artist.name && log.url === source.url);
+      if (!matching.length) return false;
+      // Use a corrected selector unless the same URL has several configurations.
+      return artist.sources.filter((s) => s.url === source.url).length === 1 ||
+        matching.some((log) => log.selector === (source.selector || ""));
+    }),
+  })).filter((artist) => artist.sources.length);
 }

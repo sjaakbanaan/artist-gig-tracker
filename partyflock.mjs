@@ -22,10 +22,13 @@ export function partyflockGigs($, root, url, today) {
     if (/Cancelled|Postponed/i.test(field("eventStatus"))) return;
     const date = field("startDate")?.slice(0, 10);
     const city = field("addressLocality");
-    const venue = row.find('[itemprop="location"] [itemprop="name"]').first()
+    const link = row.find('a[href^="/party/"], a:has(meta[itemprop="url"])').first();
+    const name = link.find('[itemprop="name"]').first();
+    const venue = name.attr("content")?.trim() || name.text().trim() ||
+      link.text().trim() || row.find('[itemprop="location"] [itemprop="name"]').first()
       .attr("content")?.trim();
     const country = row.find('[itemprop="addressCountry"]');
-    const href = field("url") || row.find('a[href^="/party/"]').first().attr("href");
+    const href = field("url") || link.attr("href");
     if (!date || date < today || !city || !venue || !href || !URL.canParse(href, url)) return;
     const event = new URL(href, url);
     if (event.origin !== new URL(url).origin || !event.pathname.startsWith("/party/")) return;

@@ -11,7 +11,7 @@ function event(date, status = "EventScheduled", note = "") {
     <tr><td>
       <meta itemprop="eventStatus" content="https://schema.org/${status}">
       <meta itemprop="startDate" content="${date}T00:15:00+02:00">
-      <a href="/party/496729:Wilde-Weide">Wilde Weide</a>
+      <a href="/party/496729:Wilde-Weide"><span itemprop="name">Wilde Weide</span></a>
       <span itemprop="location">
         <meta itemprop="name" content="Netl">
         <meta itemprop="addressLocality" content="Kraggenburg">
@@ -26,7 +26,7 @@ test("Partyflock keeps local dates and excludes past and cancelled events", () =
   assert.equal(sourceUrl(url), url.split("?")[0]);
   const html = `<table>${event("2025-01-01")}${event("2027-01-01", "EventCancelled")}${event("2027-07-03")}</table>`;
   assert.deepEqual(extract(html, url, "table", day).gigs, [{
-    date: "2027-07-03", venue: "Netl", city: "Kraggenburg", country: "NL",
+    date: "2027-07-03", venue: "Wilde Weide", city: "Kraggenburg", country: "NL",
     url: "https://partyflock.nl/party/496729:Wilde-Weide", uncertain: false,
   }]);
 });
@@ -45,4 +45,9 @@ test("artist sync queues multi-day lineups and preserves unrelated reviews", asy
   assert.deepEqual(result.artists[1], other);
   assert.deepEqual(result.queue.pending[0], pending);
   assert.equal(result.queue.pending[1].artist, name);
+});
+
+test("Partyflock falls back to the location when the event link has no title", () => {
+  const html = `<table>${event("2027-07-03").replace("Wilde Weide", "")}</table>`;
+  assert.equal(extract(html, url, "", day).gigs[0].venue, "Netl");
 });

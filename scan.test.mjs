@@ -91,3 +91,26 @@ test("browser mode extracts a rendered Nitepunk row", async () => {
   assert.equal(result.method, "Browser");
   assert.deepEqual(result.gigs, [{ ...gig, country: "Switzerland" }]);
 });
+
+test("retry uses current sources for the right artist and skips removed or manual links", async () => {
+  const { retryArtists, scanProgress } = await import("./scan.ts");
+  const source = (url, selector = "") => ({ url, selector });
+  const a = { name: "One", gigs: [], sources: [
+    source("https://a.com"), source("https://b.com"), source("https://c.com"),
+    source("https://d.com"), source("https://e.com", "#good"), source("https://e.com", "#bad"),
+  ] };
+  const b = { name: "Two", gigs: [], sources: [source("https://a.com")] };
+  const report = await scan([a, b], async (s) => {
+    if (a.sources.includes(s) && s.url !== "https://b.com" && s.selector !== "#good")
+      throw Error("HTTP 429");
+    return { gigs: [], links: [] };
+  });
+  const saved = JSON.parse(JSON.stringify(scanProgress(report)));
+  assert.equal("hits" in saved, false);
+  a.sources[0].selector = "#fixed";
+  a.sources[2].mode = "manual";
+  a.sources.splice(3, 1);
+  const retry = retryArtists([a, b], saved.logs);
+  assert.deepEqual(retry.map((artist) => artist.name), ["One"]);
+  assert.deepEqual(retry[0].sources.map((s) => s.selector), ["#fixed", "#bad"]);
+});

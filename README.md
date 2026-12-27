@@ -1,88 +1,104 @@
 # Gig Tracker
 
-Gig Tracker verzamelt aankomende optredens van artiesten die je zelf volgt. Bezoekers zien de gepubliceerde agenda. Alleen de beheerder kan artiesten, bronnen en optredens wijzigen. De artiestenlijst staat in Firestore. Je hoeft geen JSON-bestand te onderhouden of opnieuw te deployen als er een artiest bij komt.
+Gig Tracker collects upcoming shows for artists you follow. Visitors see the published calendar. Only the administrator can change artists, sources, and shows. The artist list lives in Firestore. You do not need to maintain a JSON file or redeploy when an artist is added.
 
-- [Dashboard](https://artist-gig-tracker.netlify.app/) · [Nederland](https://artist-gig-tracker.netlify.app/#NL) · [Beheer](https://artist-gig-tracker.netlify.app/admin)
-- React en TypeScript voor de interface, Tailwind voor de vormgeving en Vite voor de lokale server en build.
-- Firebase Authentication voor inloggen, Firestore voor opslag en Netlify Functions voor het ophalen van agenda’s.
-- Een aparte wekelijkse Codex-taak controleert Resident Advisor en Bandsintown. De dagelijkse scanner gebruikt geen taalmodel.
+- [Dashboard](https://artist-gig-tracker.netlify.app/) · [Netherlands](https://artist-gig-tracker.netlify.app/#NL) · [Admin](https://artist-gig-tracker.netlify.app/admin)
+- React and TypeScript for the interface, Tailwind for styling, and Vite for the local server and build.
+- Firebase Authentication for sign-in, Firestore for storage, and Netlify Functions for fetching calendars.
+- A separate weekly Codex task checks Resident Advisor, Bandsintown, LiveOnPulse, and public Instagram profiles. The daily scanner does not use a language model.
 
-## Een artiest toevoegen
+## Browser cache
 
-1. Open `/admin` en log in met het geverifieerde beheerdersaccount.
-2. Klik op **+ Artist**. Het invoerveld opent onderaan de lijst. Gebruik een unieke naam. De scanner koppelt resultaten op artiestennaam.
-3. Klik op **+ Source** en plak een publieke HTTPS-link. Kies bij voorkeur de specifieke tourpagina van de artiest.
-4. Begin met **Auto**. Controleer via **Preview** of de gevonden datums en locaties kloppen. Met ↗ open je de oorspronkelijke pagina.
-5. Klik op **Save & publish**. De geplande taken lezen bij de volgende uitvoering de opgeslagen lijst.
-6. Wil je direct resultaten? Open de artiest en kies **Sync artist**. Controleer bovenaan het scanrapport en eventuele voorstellen.
+The dashboard stores only public artist names and gigs in `localStorage` under `gig-tracker:dashboard:v1`. Within 15 minutes, a later visit reuses the same data without reading Firestore again. After that, the dashboard shows the existing list while it fetches new data in the background. A visible tab also refreshes on its own. A hidden tab checks the data as soon as you return.
 
-## Welke actie doet wat?
+After **Save & publish**, or a manual sync with new publications, other dashboard tabs in the same browser and on the same origin get the new list immediately. Other devices, localhost, and the production site each have their own cache. After a scheduled scan, a change can therefore take up to 15 minutes to appear.
 
-| Actie | Bereik | Opslag |
+If a network error occurs, the last saved gigs stay visible with a notice. The dashboard tries to load again after one minute. The admin page always reads directly from Firestore.
+
+## Add an artist
+
+1. Open `/admin` and sign in with the verified administrator account.
+2. Click **+ Artist**. The input field opens at the bottom of the list. Use a unique name. The scanner matches results by artist name.
+3. For a new artist, paste text, a list, or comma-separated links into **Paste multiple links**. Each unique URL becomes an editable source immediately. Check the found links before saving. The paste field disappears after the first successful entry or after saving. For individual links, click **+ Source** and paste a public HTTPS link. Prefer the artist’s specific tour page.
+4. Start with **Auto**. Use **Preview** to check that the found dates and locations are correct. Use ↗ to open the original page.
+5. Click **Save & publish**. Scheduled tasks read the saved list on the next run.
+6. Want results immediately? Open the artist and choose **Sync artist**. Check the scan report at the top and any proposals.
+
+## What does each action do?
+
+| Action | Scope | Storage |
 | --- | --- | --- |
-| Preview | Eén bron | Toont de gevonden gigs, links en eventueel tekst. Importeren voegt een concept toe. |
-| Sync artist | De automatisch leesbare bronnen van één artiest | Publiceert duidelijke resultaten meteen en zet twijfelgevallen ter beoordeling klaar. |
-| Scan all artists | Alle automatisch leesbare bronnen | Dezelfde publicatieregels als bij Sync artist. |
-| Save & publish | Je wijzigingen in de editor | Slaat de artiesten, gigs en beoordelingskeuzes op en werkt het dashboard bij. |
-| Refresh in het scanoverzicht | Scanverslagen en beoordelingen | Leest de recente status. Start geen scan. |
+| Preview | One source | Shows the found gigs, links, and optionally text. Importing adds a draft. |
+| Sync artist | The automatically readable sources of one artist | Publishes clear results immediately and queues uncertain cases for review. |
+| Scan all artists | All automatically readable sources | Same publication rules as Sync artist. |
+| Save & publish | Your changes in the editor | Saves artists, gigs, and review choices, and updates the dashboard. |
+| Refresh in the scan overview | Scan reports and reviews | Reads the recent status. Does not start a scan. |
 
-Sla openstaande wijzigingen eerst op. Bij een gelijktijdige wijziging van de artiestenlijst weigert de scanner een verouderde versie te overschrijven. Bewaar zo nodig je invoer apart en herlaad de editor.
+Save pending changes first. If the artist list was changed at the same time, the scanner refuses to overwrite a stale version. Keep a copy of your input if needed and reload the editor.
 
-**Sync artist** en **Scan all artists** slaan Manual en Codex · weekly over. Bij een artiest met uitsluitend zulke bronnen is de syncknop uitgeschakeld. Een scan verwijdert bestaande gigs niet als een bron tijdelijk leeg is of een fout geeft.
+**Sync artist** and **Scan all artists** skip Manual and Codex · weekly. For an artist with only those sources, the sync button is disabled. A scan does not delete existing gigs if a source is temporarily empty or returns an error.
 
-## Bronnen en herkenning
+### Retry failed sources
 
-| Modus | Werking |
+The last completed manual scan report stays visible in admin after a reload. It shows the time in Amsterdam, the published gigs, and the results per source. Open **Source results** to view all sources, with errors at the top. Click **failed** to see only the failed links, artists, and error messages. **Show all sources** restores the full overview.
+
+**Retry failed** scans only failed sources that still belong to the same artist and are automatically readable. Save a changed selector first. For a changed URL, use **Sync artist**. Each completed manual scan, including a retry, replaces the previous report. Reports from scheduled scans are stored separately.
+
+## Sources and recognition
+
+| Mode | Behavior |
 | --- | --- |
-| Auto | Leest HTML en kan bij een lege, scriptgestuurde pagina een browser proberen. |
-| HTML | Leest alleen de ontvangen HTML. Handig om de parser te testen. |
-| Browser | Opent de pagina met Chromium en leest de gerenderde HTML. |
-| Manual | Plak shows handmatig, bijvoorbeeld `16 Jan 2027 \| Paradiso \| Amsterdam \| NL`. Voeg ze toe aan het concept en sla op. |
-| Codex · weekly | Alleen voor ondersteunde links van Resident Advisor en Bandsintown. De aparte cloudtaak controleert de opgeslagen URL’s. |
+| Auto | Reads HTML and can try a browser if the page is empty and script-driven. |
+| HTML | Reads only the received HTML. Useful for testing the parser. |
+| Browser | Opens the page with Chromium and reads the rendered HTML. |
+| Manual | Paste shows by hand, for example `16 Jan 2027 \| Paradiso \| Amsterdam \| NL`. Add them to the draft and save. |
+| Codex · weekly | Only for supported links from Resident Advisor, Bandsintown, LiveOnPulse, and public Instagram profiles. The separate cloud task checks the saved URLs. |
 
-Een optionele CSS-selector zoals `#content .agenda` beperkt het zoekgebied. De geselecteerde HTML moet nog steeds een herkenbare structuur bevatten. Een selector die de gestructureerde gegevens buiten het zoekgebied plaatst kan juist minder resultaten geven.
+An optional CSS selector such as `#content .agenda` limits the search area. The selected HTML still needs a recognizable structure. A selector that places structured data outside the search area can produce fewer results.
 
-- **Eigen sites, boekingskantoren en Songkick** worden onder meer gelezen via JSON-LD, ingebedde paginadata en ondersteunde tourblokken. Een nieuwe site met vrije tekst kan een eigen parser nodig hebben.
-- **Partyflock** gebruikt op artiestenpagina’s HTML-microdata. Bij [Ring Noord](https://partyflock.nl/artist/194115:ring-noord) volstaat Auto zonder selector. De scanner verwijdert UTM-parameters voor het ophalen en leest datum, locatie, stad, land en evenementlink. De lokale datum blijft behouden bij een optreden rond middernacht. Bij een line-up die over alle dagen verdeeld is, moet de beheerder de speeldag controleren.
-- **Linktree en Link.me** kunnen tourlinks opleveren. Voeg de relevante eindpagina zelf als bron toe. De scanner volgt geen onbeperkte keten van links.
-- **Instagram en X** hebben geen eigen scanner.
+- **Own sites, booking agencies, and Songkick** are read through JSON-LD, embedded page data, and supported tour blocks, among other methods. A new site with free-form text may need its own parser.
+- **Partyflock** uses HTML microdata on artist pages. For [Ring Noord](https://partyflock.nl/artist/194115:ring-noord), Auto without a selector is enough. The scanner strips UTM parameters before fetching and reads the date, event title, city, country, and event link. Only when the title is missing is the venue name used. The local date is kept for a show around midnight. For a lineup spread across all days, the administrator must check the performance day.
+- **Linktree and Link.me** can yield tour links. Add the relevant destination page as a source yourself. The scanner does not follow an unlimited chain of links.
+- **LiveOnPulse** uses artist links such as `https://liveonpulse.com/artists/djrum`. The weekly task also searches indexed event pages on this platform. Shows can be missing if the index is incomplete. Choose Manual to take an artist link out of the weekly task.
+- **Instagram** is experimental. Add a profile such as `https://www.instagram.com/imanunami/`. The weekly task searches only publicly indexed posts from that account. There is no login, no access to Stories, and no guarantee of complete coverage. If access is missing, `missing` appears. Individual posts and reels are not profile sources.
+- **X** has no scanner of its own.
 
-## Publiceren en beoordelen
+## Publishing and review
 
-Alle scanroutes gebruiken `server/publish.mjs`. De scanner vergelijkt de resultaten met bekende gigs, eerdere keuzes en andere resultaten uit dezelfde scan.
+All scan routes use `server/publish.mjs`. The scanner compares results with known gigs, earlier choices, and other results from the same scan.
 
-- Duidelijke nieuwe gigs verschijnen direct op het dashboard.
-- Vergelijkbare zaalnamen voor dezelfde artiest, datum en stad kunnen samen één gig vormen. Zo kunnen “The Salt Shed” en “Shed, The Salt Shed (Indoors)” samenvallen.
-- Verschillende locaties op dezelfde dag, een ontbrekend land, een twijfelachtige artiestenmatch of een onduidelijke festivaldag kunnen tot een voorstel leiden.
-- Ongeldige of verstreken datums, ongeldige links en eerder genegeerde vermeldingen worden overgeslagen.
+- Clear new gigs appear on the dashboard immediately.
+- Similar venue names for the same artist, date, and city can form one gig. For example, “The Salt Shed” and “Shed, The Salt Shed (Indoors)” can be treated as the same venue.
+- Different locations on the same day, a missing country, a doubtful artist match, or an unclear festival day can lead to a proposal.
+- Invalid or past dates, invalid links, and previously ignored listings are skipped.
 
-**Accept** zet een voorstel in het concept. Met **Edit** kun je eerst gegevens corrigeren. **Ignore** onthoudt de afwijzing nadat je **Save & publish** hebt gebruikt. De identiteit bestaat uit artiest, datum, stad en locatie. Een andere bron met dezelfde identiteit kan daarom ook worden overgeslagen. Er is geen herstelknop voor opgeslagen afwijzingen.
+**Accept** puts a proposal into the draft. Use **Edit** to correct the details first. **Ignore** remembers the rejection after you use **Save & publish**. The identity consists of artist, date, city, and venue. Another source with the same identity can therefore also be skipped. There is no restore button for saved rejections.
 
-Het dashboard toont aankomende gigs op datum in de tijdzone Europe/Amsterdam. Je kunt filteren op artiest, land, stad en maand. Alleen de landfilter staat in de deelbare URL, bijvoorbeeld `/#NL` of `/#BE`. Reset wist de filters en de landcode.
+The dashboard shows upcoming gigs by date in the Europe/Amsterdam time zone. You can filter by artist, country, city, and month. Only the country filter is in the shareable URL, for example `/#NL` or `/#BE`. Reset clears the filters and the country code.
 
-## Lokaal ontwikkelen
+## Local development
 
-Gebruik Node.js 24, Yarn en voor Browser-modus een lokale Chrome-installatie of de Chromium-versie van Playwright. Voer de opdrachten uit in de projectmap.
+Use Node.js 24, Yarn, and for Browser mode a local Chrome installation or Playwright’s Chromium build. Run the commands in the project directory.
 
 ```sh
 yarn install --frozen-lockfile
 yarn dev
 ```
 
-Open de URL uit de Vite-uitvoer en voeg voor het beheer `/admin` toe. Vite biedt lokaal ook de previewfunctie aan. De geplande Netlify-taken starten niet met Vite.
+Open the URL from the Vite output and add `/admin` for administration. Vite also provides the preview function locally. Scheduled Netlify tasks do not start with Vite.
 
-**Let op:** de lokale app gebruikt de Firebase-configuratie uit `config.json`. Met de huidige configuratie schrijven Save & publish en beide syncacties ook vanaf localhost naar productie. Gebruik de tests hieronder voor geïsoleerde controles. Voor een afzonderlijke testomgeving moet je ook de projectverwijzing in `netlify/functions/preview.mjs`, de Firestore-regels en de deploydoelen aanpassen.
+**Note:** the local app uses the Firebase configuration from `config.json`. With the current configuration, Save & publish and both sync actions also write to production from localhost. Use the tests below for isolated checks. For a separate test environment, you must also change the project reference in `netlify/functions/preview.mjs`, the Firestore rules, and the deploy targets.
 
-### Testen en bouwen
+### Test and build
 
 ```sh
 node --test *.test.mjs scripts/*.test.mjs server/*.test.mjs
 yarn build
 ```
 
-De tests gebruiken onder andere fictieve agenda’s en opslag in het geheugen. De build genereert de Firestore-regels, controleert TypeScript en schrijft de leesbare frontend naar `dist/`. Voor deze build is `ADMIN_EMAIL` vereist. De build publiceert geen regels of website.
+The tests use fictional calendars and in-memory storage, among other things. The build generates the Firestore rules, checks TypeScript, and writes the readable frontend to `dist/`. This build requires `ADMIN_EMAIL`. The build does not publish rules or the website.
 
-Eén bron uitlezen zonder Firestore te wijzigen kan ook rechtstreeks vanuit Node. Dit voorbeeld doet een externe HTTP-aanvraag en gebruikt alleen HTML.
+You can also read one source from Node without changing Firestore. This example makes an external HTTP request and uses HTML only.
 
 ```sh
 node --input-type=module <<'JS'
@@ -95,75 +111,76 @@ console.table(result.gigs);
 JS
 ```
 
-## Configuratie en toegang
+## Configuration and access
 
-| Instelling | Waar | Doel |
+| Setting | Where | Purpose |
 | --- | --- | --- |
-| ADMIN_EMAIL | Lokale .env en Netlify-buildomgeving | Vult het geverifieerde beheerdersadres in de regeltemplate in. |
-| TRACKER_WORKER | Netlify Functions | Base64-gecodeerde JSON met het beperkte Firebase-workeraccount en het interne aanroepgeheim. |
-| CODEX_POLICY | Netlify Functions | Base64-gecodeerde JSON met hashes van toegangscodes en de vervaltijd van de testcode. |
-| .env.worker | Alleen lokaal indien nodig | Workeraccount voor lokale onderhoudsscripts. |
-| .env.e2 | Alleen lokaal indien nodig | Toegangscodes voor de weektaak en tijdelijke test. |
+| ADMIN_EMAIL | Local .env and Netlify build environment | Fills in the verified administrator address in the rules template. |
+| TRACKER_WORKER | Netlify Functions | Base64-encoded JSON with the limited Firebase worker account and the internal call secret. |
+| CODEX_POLICY | Netlify Functions | Base64-encoded JSON with hashes of access codes and the expiry time of the test code. |
+| .env.worker | Local only, if needed | Worker account for local maintenance scripts. |
+| .env.e2 | Local only, if needed | Access codes for the weekly task and temporary test. |
 
-Base64 is geen versleuteling. Houd deze waarden buiten Git, browsercode, logs en screenshots. Gebruik geen VITE_-prefix voor geheimen. De publieke Firebase-clientconfiguratie geeft op zichzelf geen beheerrechten.
+Base64 is not encryption. Keep these values out of Git, browser code, logs, and screenshots. Do not use a VITE_ prefix for secrets. The public Firebase client configuration does not grant admin rights by itself.
 
-1. Activeer bij een eigen Firebase-project e-mail/wachtwoord en Firestore. Verifieer het beheerdersadres en configureer de toegestane domeinen.
-2. Controleer de worker-UID in `firestore.rules`. De worker heeft beperkte toegang en mag beoordelingskeuzes alleen lezen.
-3. Zet lokaal `ADMIN_EMAIL=beheerder@example.org` in `.env` met je echte beheerdersadres. `prepare-rules.mjs` maakt `.env.firestore.rules`. Bewerk de template, niet het gegenereerde bestand.
-4. Controleer het doelproject in `package.json` voordat je `yarn deploy:rules` gebruikt. Deze opdracht wijzigt de actieve Firestore-regels. Een gewone frontenddeploy doet dat niet.
+1. In your own Firebase project, enable email/password and Firestore. Verify the administrator address and configure the allowed domains.
+2. Check the worker UID in `firestore.rules`. The worker has limited access and may only read review choices.
+3. Locally, set `ADMIN_EMAIL=beheerder@example.org` in `.env` with your real administrator address. `prepare-rules.mjs` creates `.env.firestore.rules`. Edit the template, not the generated file.
+4. Check the target project in `package.json` before you use `yarn deploy:rules`. This command changes the active Firestore rules. A normal frontend deploy does not.
 
-### Firestore-documenten
+### Firestore documents
 
-De app bewaart de inhoud per document als JSON in het veld `json`.
+The app stores the content of each document as JSON in the `json` field.
 
-| Pad | Inhoud |
+| Path | Content |
 | --- | --- |
-| public/dashboard | Publiek leesbare artiestennamen en gigs |
-| private/artists | Artiesten, bronnen, bronstatus en gigs |
-| private/codex | Openstaande voorstellen en wekelijkse verslagen |
-| private/codexDecisions | Opgeslagen keuzes per gig |
-| private/daily | Dagelijkse scanverslagen |
+| public/dashboard | Publicly readable artist names and gigs |
+| private/artists | Artists, sources, source status, and gigs |
+| private/codex | Open proposals and weekly reports |
+| private/codexDecisions | Saved choices per gig |
+| private/manual | Latest manual scan, including source results and errors |
+| private/daily | Daily scan reports |
 
-De publieke en private versies worden bij publicatie samen bijgewerkt in een transactie. De opslag is bedoeld voor een kleine lijst. Controleer bij groei de documentgrootte en de duur van de scans.
+The public and private versions are updated together in a transaction when publishing. The storage is intended for a small list. Check document size and scan duration as the list grows.
 
-## Automatisering
+## Automation
 
-**Dagelijks om 06.00 uur in Amsterdam.** Netlify roept `daily.mjs` om 04.00 en 05.00 UTC aan. De lokale tijdcontrole kiest de juiste uitvoering voor zomer- en wintertijd. De beveiligde achtergrondfunctie haalt de artiesten op, controleert de bronnen en verwerkt de resultaten. Een opgeslagen dagverslag voorkomt een tweede gewone uitvoering op dezelfde dag.
+**Daily at 06:00 in Amsterdam.** Netlify calls `daily.mjs` at 04:00 and 05:00 UTC. The local time check picks the correct run for summer and winter time. The secured background function fetches the artists, checks the sources, and processes the results. A saved daily report prevents a second regular run on the same day.
 
-**Wekelijks op zondag.** De aparte Codex-cloudtaak is gepland om 10.00 uur Amsterdamse tijd. De weekcode werkt op zondag van 09.00 tot 12.00 uur. De taak haalt via `GET /api/codex/artists` de geselecteerde bronnen op en levert via `POST /api/codex/results` één resultaat per week aan. De server valideert het resultaat vóór publicatie. Een Netlify-deploy maakt deze externe planning niet aan.
+**Weekly on Sunday.** The separate Codex cloud task is scheduled for 10:00 Amsterdam time. The weekly code works on Sunday from 09:00 to 12:00. The task fetches the selected sources via `GET /api/codex/artists` and delivers one result per week via `POST /api/codex/results`. The server validates the result before publication. A Netlify deploy does not create this external schedule.
 
-Bij rotatie van de weekcode moeten de Netlify-configuratie en de privé-instructies van de cloudtaak bij elkaar blijven passen. Controleer eerst het vaste site-ID in `scripts/setup-cloud.mjs`. Het script wijzigt de productieconfiguratie en genereert ook een tijdelijke testcode. Gebruik het niet als onderdeel van een normale build.
+When rotating the weekly code, the Netlify configuration and the private instructions of the cloud task must stay in sync. First check the fixed site ID in `scripts/setup-cloud.mjs`. The script changes the production configuration and also generates a temporary test code. Do not use it as part of a normal build.
 
-## Publiceren op Netlify
+## Publish on Netlify
 
-Controleer eerst de tests, de build en het doelproject. Gebruik de bestaande Netlify-site met de juiste productievariabelen. De handmatige route voor een al gebouwde versie is:
+First check the tests, the build, and the target project. Use the existing Netlify site with the correct production variables. The manual route for an already built version is:
 
 ```sh
 netlify status
 netlify deploy --prod --no-build --dir=dist --functions=netlify/functions --site artist-gig-tracker
 ```
 
-Controleer daarna de homepage, `/#NL`, `/admin` en `/favicon.svg`. Kijk na de volgende geplande uitvoering in het scanoverzicht. Een Git-push start alleen een deploy als de site daarvoor is gekoppeld.
+Then check the homepage, `/#NL`, `/admin`, and `/favicon.svg`. After the next scheduled run, look at the scan overview. A Git push starts a deploy only if the site is linked for that.
 
-## Problemen onderzoeken
+## Troubleshooting
 
-| Symptoom | Controle |
+| Symptom | Check |
 | --- | --- |
-| HTTP 429 | De bron begrenst verzoeken. Wacht voordat je opnieuw probeert. Gebruik een directe artiestenlink zonder trackingparameters. |
-| Geen gigs, geen fout | Controleer de pagina via ↗, probeer Preview zonder selector en vergelijk HTML met Browser. Controleer ook of de optredens nog moeten plaatsvinden. |
-| Sync artist is grijs | Controleer of er minstens één bron in Auto, HTML of Browser staat. |
-| Gig ontbreekt op het dashboard | Wis de filters, herlaad het dashboard en controleer de datum, voorstellen, eerder genegeerde vermeldingen en dubbele locaties. |
-| Scan geeft een conflict | De gegevens zijn elders gewijzigd. Herlaad de editor voordat je opnieuw scant. |
-| Weekrapport ontbreekt | Controleer de externe planning, het Amsterdamse tijdvenster, de weekcode en de Netlify-functielogs. |
-| Geen toegang tot beheer | Controleer het geverifieerde e-mailadres en de gepubliceerde Firestore-regels. |
+| HTTP 429 | The source is rate-limiting requests. Wait before trying again. Use a direct artist link without tracking parameters. |
+| No gigs, no error | Check the page via ↗, try Preview without a selector, and compare HTML with Browser. Also check whether the shows are still upcoming. |
+| Sync artist is greyed out | Check that there is at least one source in Auto, HTML, or Browser. |
+| Gig is missing on the dashboard | Clear the filters, reload the dashboard, and check the date, proposals, previously ignored listings, and duplicate venues. |
+| Scan reports a conflict | The data was changed elsewhere. Reload the editor before scanning again. |
+| Weekly report is missing | Check the external schedule, the Amsterdam time window, the weekly code, and the Netlify function logs. |
+| No access to admin | Check the verified email address and the published Firestore rules. |
 
-## Wegwijs in de code
+## Code map
 
-- `main.tsx` bevat het dashboard, de editor, de bronvoorvertoning en de Firestore-transacties.
-- `modes.mjs`, `extract.mjs`, `partyflock.mjs` en `browser.mjs` bepalen hoe bronnen worden gelezen.
-- `scan.ts` vergelijkt vermeldingen en rapporteert voortgang. `manual.ts` verwerkt geplakte tekst.
-- `server/manual.mjs`, `server/daily.mjs` en `server/cloud.mjs` verzorgen de drie scanroutes.
-- `server/publish.mjs` bepaalt wat gepubliceerd wordt. `review.ts` definieert identiteiten en voorstellen.
-- `netlify/functions/` bevat de HTTP-ingangen en de planner. `server/store.mjs` verzorgt opslag namens de worker.
+- `main.tsx` contains the dashboard, the editor, the source preview, and the Firestore transactions.
+- `modes.mjs`, `extract.mjs`, `partyflock.mjs`, and `browser.mjs` determine how sources are read.
+- `scan.ts` compares listings and reports progress. `manual.ts` processes pasted text.
+- `server/manual.mjs`, `server/daily.mjs`, and `server/cloud.mjs` handle the three scan routes.
+- `server/publish.mjs` decides what is published. `review.ts` defines identities and proposals.
+- `netlify/functions/` contains the HTTP entry points and the scheduler. `server/store.mjs` handles storage on behalf of the worker.
 
-Voeg bij een nieuwe bron een kleine HTML-test toe met een toekomstige gig, een oude datum en waar mogelijk een geannuleerd evenement. Controleer eerst de parser zonder netwerk, daarna de echte bron met Preview en pas daarna de publicatiestap.
+When adding a new source, add a small HTML test with a future gig, a past date, and where possible a cancelled event. Check the parser without the network first, then the real source with Preview, and only then the publication step.

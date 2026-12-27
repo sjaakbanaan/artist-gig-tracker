@@ -86,6 +86,9 @@ export function submit(state, body, today, slot) {
       )
         throw new Invalid("Check URL, country and date for source " + id);
       const link = new URL(g.url);
+      // Profile-based sources must use exactly the URL in the manifest.
+      if (/^(www\.)?(liveonpulse|instagram)\.com$/.test(domain) && g.url !== source)
+        throw new Invalid("Use the configured artist profile for " + id);
       const allowed = domain.endsWith("bandsintown.com")
         ? ["bandsintown.com", "www.bandsintown.com"]
         : ["ra.co", "www.ra.co"];
