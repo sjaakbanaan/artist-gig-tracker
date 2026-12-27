@@ -66,7 +66,7 @@ An optional CSS selector such as `#content .agenda` limits the search area. The 
 
 ## Publishing and review
 
-All scan routes use `server/publish.mjs`. The scanner compares results with known gigs, earlier choices, and other results from the same scan.
+All scan routes use `shared/publish.mjs`. The scanner compares results with known gigs, earlier choices, and other results from the same scan.
 
 - Clear new gigs appear on the dashboard immediately.
 - Similar venue names for the same artist, date, and city can form one gig. For example, “The Salt Shed” and “Shed, The Salt Shed (Indoors)” can be treated as the same venue.
@@ -88,12 +88,13 @@ yarn dev
 
 Open the URL from the Vite output and add `/admin` for administration. Vite also provides the preview function locally. Scheduled Netlify tasks do not start with Vite.
 
-**Note:** the local app uses the Firebase configuration from `config.json`. With the current configuration, Save & publish and both sync actions also write to production from localhost. Use the tests below for isolated checks. For a separate test environment, you must also change the project reference in `netlify/functions/preview.mjs`, the Firestore rules, and the deploy targets.
+**Note:** the local app uses the Firebase configuration from `firebase/config.json`. With the current configuration, Save & publish and both sync actions also write to production from localhost. Use the tests below for isolated checks. For a separate test environment, you must also change the project reference in `netlify/functions/preview.mjs`, the Firestore rules, and the deploy targets.
 
 ### Test and build
 
 ```sh
-node --test *.test.mjs scripts/*.test.mjs server/*.test.mjs
+yarn test
+yarn verify
 yarn build
 ```
 
@@ -122,15 +123,15 @@ JS
 | SKIDDLE_API_KEY | Local .env and Netlify Functions | Skiddle API access for artist pages. Restart Vite after changing the local key. Never use a VITE_ prefix. |
 | ADMIN_EMAIL | Local .env and Netlify build environment | Fills in the verified administrator address in the rules template. |
 | TRACKER_WORKER | Netlify Functions | Base64-encoded JSON with the limited Firebase worker account and the internal call secret. |
-| CODEX_POLICY | Netlify Functions | Base64-encoded JSON with hashes of access codes and the expiry time of the test code. |
+| CODEX_POLICY | Netlify Functions | Base64-encoded JSON with the weekly access code hash. |
 | .env.worker | Local only, if needed | Worker account for local maintenance scripts. |
-| .env.e2 | Local only, if needed | Access codes for the weekly task and temporary test. |
+| .env.weekly | Local only, if needed | Private weekly access code. |
 
 Base64 is not encryption. Keep these values out of Git, browser code, logs, and screenshots. Do not use a VITE_ prefix for secrets. The public Firebase client configuration does not grant admin rights by itself.
 
 1. In your own Firebase project, enable email/password and Firestore. Verify the administrator address and configure the allowed domains.
-2. Check the worker UID in `firestore.rules`. The worker has limited access and may only read review choices.
-3. Locally, set `ADMIN_EMAIL=beheerder@example.org` in `.env` with your real administrator address. `prepare-rules.mjs` creates `.env.firestore.rules`. Edit the template, not the generated file.
+2. Check the worker UID in `firebase/firestore.rules`. The worker has limited access and may only read review choices.
+3. Locally, set `ADMIN_EMAIL=beheerder@example.org` in `.env` with your real administrator address. `scripts/prepare-rules.mjs` creates `firebase/.env.firestore.rules`. Edit the template, not the generated file.
 4. Check the target project in `package.json` before you use `yarn deploy:rules`. This command changes the active Firestore rules. A normal frontend deploy does not.
 
 ### Firestore documents
@@ -154,7 +155,7 @@ The public and private versions are updated together in a transaction when publi
 
 **Weekly on Sunday.** The separate Codex cloud task is scheduled for 10:00 Amsterdam time. The weekly code works on Sunday from 09:00 to 12:00. The task fetches the selected sources via `GET /api/codex/artists` and delivers one result per week via `POST /api/codex/results`. The server validates the result before publication. A Netlify deploy does not create this external schedule.
 
-When rotating the weekly code, the Netlify configuration and the private instructions of the cloud task must stay in sync. First check the fixed site ID in `scripts/setup-cloud.mjs`. The script changes the production configuration and also generates a temporary test code. Do not use it as part of a normal build.
+When rotating the weekly code, the Netlify configuration and the private instructions of the cloud task must stay in sync. First check the fixed site ID in `scripts/setup-cloud.mjs`. Run `node scripts/setup-cloud.mjs --rotate` to replace the production hash and local code. Update the private task and redeploy. Do not use it as part of a normal build.
 
 ### Telegram notifications
 
@@ -164,7 +165,7 @@ The function handles up to five notifications per run. It records successful del
 
 The webhook at `/.netlify/functions/telegram-start` responds to `/start` in the configured private chat only. Register it with Telegram using `setWebhook` and the matching `secret_token`. The webhook does not run scans or change recipients.
 
-To change recipients, start a private chat with the bot, verify the intended chat ID, update the production variables and redeploy. Never paste the bot token into a public URL, issue, or log. Run `node --test server/telegram.test.mjs` to test with mock messages.
+To change recipients, start a private chat with the bot, verify the intended chat ID, update the production variables and redeploy. Never paste the bot token into a public URL, issue, or log. Run `node --test tests/telegram.test.mjs` to test with mock messages.
 
 ## Publish on Netlify
 
@@ -191,11 +192,13 @@ Then check the homepage, `/#NL`, `/admin`, and `/favicon.svg`. After the next sc
 
 ## Code map
 
-- `main.tsx` contains the dashboard, the editor, the source preview, and the Firestore transactions.
-- `modes.mjs`, `extract.mjs`, `partyflock.mjs`, and `browser.mjs` determine how sources are read.
-- `scan.ts` compares listings and reports progress. `manual.ts` processes pasted text.
-- `server/manual.mjs`, `server/daily.mjs`, and `server/cloud.mjs` handle the three scan routes.
-- `server/publish.mjs` decides what is published. `review.ts` defines identities and proposals.
-- `netlify/functions/` contains the HTTP entry points and the scheduler. `server/store.mjs` handles storage on behalf of the worker.
+- `src/` contains the dashboard, browser cache, editor and paste helpers.
+- `shared/` contains source selection, manual scans, matching, publication and review logic shared by the browser and server.
+- `server/scrapers/` contains the HTML, browser, Partyflock and Skiddle integrations.
+- `server/` handles daily and weekly scans, storage and Telegram notifications.
+- `netlify/functions/` contains HTTP handlers and scheduled jobs.
+- `firebase/` contains the Firebase web configuration and rules template.
+- `scripts/` contains configuration tools. Run `yarn status` with a local `.env.worker` to inspect scan history, artist counts and pending reviews without writing data.
+- `tests/` contains offline tests. Every build runs `yarn verify` for type checks, unused code detection with Knip and the test suite.
 
 When adding a new source, add a small HTML test with a future gig, a past date, and where possible a cancelled event. Check the parser without the network first, then the real source with Preview, and only then the publication step.
