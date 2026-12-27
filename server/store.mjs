@@ -10,7 +10,7 @@ import {
   getFirestore,
   runTransaction,
 } from "firebase/firestore/lite";
-import config from "../config.json" with { type: "json" };
+import config from "../firebase/config.json" with { type: "json" };
 import { randomUUID } from "node:crypto";
 
 export function credentials() {
@@ -40,7 +40,21 @@ export async function connect(account, fn) {
       queue = doc(db, "private/codex"),
       daily = doc(db, "private/daily"),
       decisions = doc(db, "private/codexDecisions");
+    async function readState(get) {
+      const [a, q, d, h] = await Promise.all(
+        [artists, queue, decisions, daily].map((ref) => get(ref)),
+      );
+      const state = {
+        artists: parse(a, null),
+        queue: parse(q, { pending: [], runs: [] }),
+        decisions: parse(d, {}),
+        history: parse(h, []),
+      };
+      if (!state.artists) throw Error("Missing artist list");
+      return state;
+    }
     return await fn({
+      status: () => readState(getDoc),
       artists: async () => parse(await getDoc(artists), []),
       daily: async () => parse(await getDoc(daily), []),
       // Keep bot delivery state separate from scan history in the worker's
@@ -58,16 +72,7 @@ export async function connect(account, fn) {
         }),
       commit: (apply) =>
         runTransaction(db, async (tx) => {
-          const [a, q, d, h] = await Promise.all(
-            [artists, queue, decisions, daily].map((ref) => tx.get(ref)),
-          );
-          const state = {
-            artists: parse(a, null),
-            queue: parse(q, { pending: [], runs: [] }),
-            decisions: parse(d, {}),
-            history: parse(h, []),
-          };
-          if (!state.artists) throw Error("Missing artist list");
+          const state = await readState((ref) => tx.get(ref));
           const result = apply(state);
           if (!result) return;
           tx.set(artists, pack(state.artists));

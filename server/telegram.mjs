@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { identity } from "../review.ts";
-import { localDate } from "./publish.mjs";
+import { identity } from "../shared/review.ts";
+import { localDate } from "../shared/publish.mjs";
 
 function upcoming(artists, day) {
   return artists.flatMap(({ name, gigs }) =>
@@ -46,7 +46,7 @@ export function message(gig) {
   return `🇳🇱 Nieuwe gig · ${gig.artist}\n${date}\n${gig.venue} · ${gig.city}\n\n${url}`;
 }
 
-export function sendTelegram(gig) {
+function sendTelegram(gig) {
   return sendText(message(gig));
 }
 

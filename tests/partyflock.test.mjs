@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extract } from "./extract.mjs";
-import { sourceUrl } from "./partyflock.mjs";
-import { collectManual, publishManual } from "./server/manual.mjs";
+import { extract } from "../server/scrapers/extract.mjs";
+import { sourceUrl } from "../server/scrapers/partyflock.mjs";
+import { collectManual, publishManual } from "../shared/manualScan.mjs";
 
 const url = "https://partyflock.nl/artist/194115:ring-noord?utm_source=chatgpt.com";
 const day = "2026-12-27";

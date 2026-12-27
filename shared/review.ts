@@ -6,7 +6,7 @@ export type Proposal = EventData & {
   source: string;
   id: string;
 };
-export type Run = {
+type Run = {
   at: string;
   checked: number;
   added: number;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { skiddleArtistId } from "../modes.mjs";
-import { parseEvents, skiddleClient } from "./skiddle.mjs";
+import { skiddleArtistId } from "../shared/modes.mjs";
+import { parseEvents, skiddleClient } from "../server/scrapers/skiddle.mjs";
 import { previewSource } from "../netlify/functions/preview.mjs";
 
 const id = "123457672";

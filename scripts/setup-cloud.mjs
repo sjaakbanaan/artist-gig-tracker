@@ -1,20 +1,14 @@
 import { randomBytes, createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-const path = ".env.e2";
+const path = ".env.weekly";
 const key = () => randomBytes(32).toString("base64url");
 const digest = (s) => createHash("sha256").update(s).digest("hex");
-const codes = existsSync(path)
-  ? JSON.parse(readFileSync(path, "utf8"))
-  : { weekly: key() };
-if (process.argv.includes("--rotate")) codes.weekly = key();
-codes.trial = key();
-writeFileSync(path, JSON.stringify(codes), { mode: 0o600 });
-const policy = {
-  weekly: digest(codes.weekly),
-  trial: digest(codes.trial),
-  until: Date.now() + 45 * 60000,
-};
+const rotate = process.argv.includes("--rotate");
+if (!rotate && !existsSync(path)) throw new Error("Missing .env.weekly. Use --rotate to create a new code.");
+const weekly = rotate ? key() : JSON.parse(readFileSync(path, "utf8")).weekly;
+if (!weekly) throw new Error("Missing weekly code");
+const policy = { weekly: digest(weekly) };
 execFileSync(
   process.env.NETLIFY_CLI || "netlify",
   [
@@ -33,4 +27,5 @@ execFileSync(
     stdio: "pipe",
   },
 );
+if (rotate) writeFileSync(path, JSON.stringify({ weekly }), { mode: 0o600 });
 console.log("Policy configured. Deploy to activate.");

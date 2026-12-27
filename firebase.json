@@ -1,1 +1,1 @@
-{ "firestore": { "rules": ".env.firestore.rules", "location": "eur3" } }
+{ "firestore": { "rules": "firebase/.env.firestore.rules", "location": "eur3" } }

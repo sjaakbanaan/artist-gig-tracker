@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sourceLinks } from "./sourceLinks.ts";
+import { sourceLinks } from "../src/sourceLinks.ts";
 
 test("commas, bullets, prose and duplicates", () => {
   const expected = ["https://www.site.com/", "https://www.site2.com/"];

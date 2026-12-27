@@ -1,5 +1,5 @@
-import { modeFor } from '../modes.mjs';
-import { listing, localDate, publish } from './publish.mjs';
+import { modeFor } from '../shared/modes.mjs';
+import { listing, localDate, publish } from '../shared/publish.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export function due(now) {
@@ -64,8 +64,8 @@ function host(url) {
   }
 }
 
-export function finish(state, results, day, force = false) {
-  if (!force && state.history.some((r) => r.day === day)) return;
+export function finish(state, results, day) {
+  if (state.history.some((r) => r.day === day)) return;
   const items = [],
     issues = [];
   let checked = 0;

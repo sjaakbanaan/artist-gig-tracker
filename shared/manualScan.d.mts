@@ -1,12 +1,11 @@
-import type { Report, EventData } from "../scan.ts";
-import type { Queue, Decisions } from "../review.ts";
+import type { ScanArtist as Artist, ScanProgress, EventData } from "./scan.ts";
+import type { Queue, Decisions } from "./review.ts";
 
-type Artist = Report["hits"][number]["artist"];
 type Item = EventData & { artist: string; source: string };
 export function collectManual(
   artists: Artist[],
   preview: (source: Artist["sources"][number]) => Promise<{ gigs: EventData[]; links: unknown[] }>,
-  progress: (report: Report) => void,
+  progress: (report: ScanProgress) => void,
 ): Promise<Item[]>;
 export function publishManual<T extends Artist>(
   snapshot: string,

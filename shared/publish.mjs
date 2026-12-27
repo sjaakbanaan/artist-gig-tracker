@@ -1,5 +1,5 @@
-import { compareListings, matches } from "../scan.ts";
-import { identity } from "../review.ts";
+import { related, matches } from "./scan.ts";
+import { identity } from "./review.ts";
 
 export function localDate(now = new Date()) {
   return now.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
@@ -60,9 +60,7 @@ export function publish(state, items, today = localDate()) {
       result.skipped++;
       continue;
     }
-    const report = { known: 0, hits: [] };
-    compareListings(report, a, { url: source }, [gig]);
-    if (report.known) {
+    if (a.gigs.some((known) => matches(known, gig))) {
       result.known++;
       continue;
     }
@@ -85,7 +83,7 @@ export function publish(state, items, today = localDate()) {
       reliable,
       confirmed: pending.some((p) =>
         p.artist === artist && p.id !== id && matches(p, gig)),
-      review: !!report.hits[0].related.length || pending.some((p) =>
+      review: a.gigs.some((known) => related(known, gig)) || pending.some((p) =>
         p.artist === artist && p.date === date && !matches(p, gig)),
     };
     for (const other of prior) {

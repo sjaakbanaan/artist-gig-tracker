@@ -1,6 +1,6 @@
 import { connect, credentials } from "../../server/store.mjs";
 import { access, manifest, submit, Invalid } from "../../server/cloud.mjs";
-import { localDate } from "../../server/publish.mjs";
+import { localDate } from "../../shared/publish.mjs";
 export const config = {
   path: ["/api/codex/artists", "/api/codex/results"],
   rateLimit: {

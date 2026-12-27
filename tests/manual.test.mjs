@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectManual, publishManual } from "./manual.mjs";
+import { collectManual, publishManual } from "../shared/manualScan.mjs";
 
 test("manual scan publishes once, queues uncertain gigs and skips weekly sources", async () => {
   const sources = ["https://example.org", "https://ra.co/dj/test"].map(

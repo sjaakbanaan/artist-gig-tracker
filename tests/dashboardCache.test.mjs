@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cacheDashboard, watchDashboard } from "./dashboardCache.ts";
+import { cacheDashboard, watchDashboard } from "../src/dashboardCache.ts";
 
 const artists = [{ name: "Test", gigs: [], sources: [{ url: "private" }] }];
 const tick = () => new Promise((resolve) => setImmediate(resolve));

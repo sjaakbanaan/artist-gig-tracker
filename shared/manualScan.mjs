@@ -1,4 +1,4 @@
-import { scan } from "../scan.ts";
+import { scan } from "./scan.ts";
 import { listing, publish } from "./publish.mjs";
 
 export async function collectManual(artists, preview, progress) {

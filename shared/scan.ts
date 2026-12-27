@@ -7,19 +7,11 @@ export type EventData = {
   url: string;
 };
 type Source = { url: string; selector: string; mode?: Mode };
-type Artist = { name: string; sources: Source[]; gigs: EventData[] };
-export type Finding = {
-  artist: Artist;
-  gig: EventData;
-  sources: string[];
-  related: EventData[];
-};
-export type Report = {
+export type ScanArtist = { name: string; sources: Source[]; gigs: EventData[] };
+export type ScanProgress = {
   total: number;
   checked: number;
-  known: number;
   manual: number;
-  hits: Finding[];
   logs: { artist: string; url: string; selector: string; message: string; failed: boolean }[];
 };
 const normalize = (s: string) =>
@@ -55,55 +47,29 @@ export function matches(a: EventData, b: EventData) {
     overlap.length >= Math.min(left.size, right.size) * 0.6
   );
 }
-export function compareListings(
-  report: Pick<Report, "hits" | "known">,
-  artist: Artist,
-  source: Source,
-  gigs: EventData[],
-) {
-  for (const gig of gigs) {
-    if (artist.gigs.some((g) => matches(g, gig))) {
-      report.known++;
-      continue;
-    }
-    const existing = report.hits.find(
-      (h) => h.artist === artist && matches(h.gig, gig),
-    );
-    if (existing) {
-      if (!existing.sources.includes(source.url))
-        existing.sources.push(source.url);
-      continue;
-    }
-    // Different spellings, festival start dates and multiple sets need a human decision.
-    const related = [
-      ...artist.gigs,
-      ...report.hits.filter((h) => h.artist === artist).map((h) => h.gig),
-    ].filter(
-      (g) =>
-        g.date === gig.date ||
-        (normalize(g.venue) === normalize(gig.venue) &&
-          Math.abs(Date.parse(g.date) - Date.parse(gig.date)) <= 4 * 86400000),
-    );
-    report.hits.push({ artist, gig, sources: [source.url], related });
-  }
+// Different spellings, festival dates and multiple sets need a human decision.
+export function related(a: EventData, b: EventData) {
+  return a.date === b.date || (
+    normalize(a.venue) === normalize(b.venue) &&
+    Math.abs(Date.parse(a.date) - Date.parse(b.date)) <= 4 * 86400000
+  );
 }
-export async function scan<T extends Artist>(
+
+export async function scan<T extends ScanArtist>(
   artists: T[],
   read: (
     source: T["sources"][number],
     artist: string,
   ) => Promise<{ gigs: EventData[]; links: unknown[]; method?: string }>,
-  progress: (report: Report) => void = () => {},
+  progress: (report: ScanProgress) => void = () => {},
 ) {
-  const report: Report = {
+  const report: ScanProgress = {
     total: artists.reduce((sum, a) => sum + a.sources.length, 0),
     checked: 0,
-    known: 0,
     manual: 0,
-    hits: [],
     logs: [],
   };
-  progress({ ...report });
+  progress({ ...report, logs: [...report.logs] });
   for (const artist of artists) {
     for (const source of artist.sources) {
       const log = {
@@ -125,27 +91,19 @@ export async function scan<T extends Artist>(
             " gigs · " +
             links.length +
             " links";
-          compareListings(report, artist, source, gigs);
         } catch (error) {
           log.failed = true;
           log.message = error instanceof Error ? error.message : String(error);
         }
       report.logs.push(log);
       report.checked++;
-      report.hits.sort((a, b) => a.gig.date.localeCompare(b.gig.date));
-      progress({ ...report });
+      progress({ ...report, logs: [...report.logs] });
     }
   }
   return report;
 }
 
-export type ScanProgress = Pick<Report, "total" | "checked" | "manual" | "logs">;
-
-export function scanProgress({ total, checked, manual, logs }: Report): ScanProgress {
-  return { total, checked, manual, logs: [...logs] };
-}
-
-export function retryArtists<T extends Artist>(artists: T[], logs: Report["logs"]) {
+export function retryArtists<T extends ScanArtist>(artists: T[], logs: ScanProgress["logs"]) {
   const failures = logs.filter((log) => log.failed);
   return artists.map((artist) => ({
     ...artist,

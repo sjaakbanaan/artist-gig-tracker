@@ -10,7 +10,7 @@ export default {
       async configureServer(server) {
         const env = loadEnv(server.config.mode, server.config.envDir, "SKIDDLE_API_KEY");
         if (env.SKIDDLE_API_KEY) process.env.SKIDDLE_API_KEY = env.SKIDDLE_API_KEY;
-        const { render } = await import("./browser.mjs");
+        const { render } = await import("./server/scrapers/browser.mjs");
         const { handlePreview } =
           await import("./netlify/functions/preview.mjs");
         server.middlewares.use(

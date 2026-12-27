@@ -11,7 +11,6 @@ export default async () => {
       method: "POST",
       headers: { "x-tracker": secret },
       redirect: "error",
-      body: "{}",
     },
   );
   if (response.status !== 202)

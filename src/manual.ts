@@ -1,4 +1,4 @@
-import type { EventData } from "./scan";
+import type { EventData } from "../shared/scan";
 
 function parseDate(value: string) {
   const numeric = value.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);

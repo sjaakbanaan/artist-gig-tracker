@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { claim, message, notify } from "./telegram.mjs";
+import { claim, message, notify } from "../server/telegram.mjs";
 
 const gig = {
   date: "2099-01-01", venue: "RADION", city: "Amsterdam", country: "NL",

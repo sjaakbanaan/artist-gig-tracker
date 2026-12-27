@@ -8,11 +8,11 @@ if (!email || !/^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
 
 // Firebase Rules cannot read environment variables. Keep the generated
 // policy outside dist and covered by both Vite and Git's .env.* exclusions.
-const template = readFileSync("firestore.rules", "utf8");
+const template = readFileSync("firebase/firestore.rules", "utf8");
 if (!template.includes("__ADMIN_EMAIL__"))
   throw new Error("Missing admin placeholder");
 writeFileSync(
-  ".env.firestore.rules",
+  "firebase/.env.firestore.rules",
   template.replace("__ADMIN_EMAIL__", email),
   { mode: 0o600 },
 );

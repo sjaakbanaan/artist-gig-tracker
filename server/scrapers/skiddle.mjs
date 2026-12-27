@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { localDate } from "./publish.mjs";
+import { localDate } from "../../shared/publish.mjs";
 
 export function parseEvents(events, id, today) {
   const gigs = [];

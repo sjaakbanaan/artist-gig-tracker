@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { due, collect, finish } from "./daily.mjs";
-import { publish } from "./publish.mjs";
+import { due, collect, finish } from "../server/daily.mjs";
+import { publish } from "../shared/publish.mjs";
 const source = { url: "https://example.org/", mode: "auto", selector: "" };
 const item = {
   date: "2027-01-01",
@@ -55,7 +55,7 @@ test("ambiguous venues and ignored items never publish", () => {
 });
 
 test("Eprom at The Salt Shed publishes once, also after a previous review", async () => {
-  const { identity } = await import("../review.ts");
+  const { identity } = await import("../shared/review.ts");
   const short = {
     ...item, artist: "Eprom", date: "2027-02-27", city: "Chicago",
     venue: "The Salt Shed", country: "United States",

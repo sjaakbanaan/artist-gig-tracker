@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scan } from "./scan.ts";
+import { matches, related, retryArtists, scan } from "../shared/scan.ts";
 const gig = {
   date: "2027-01-16",
   city: "Zürich",
@@ -10,7 +10,7 @@ const gig = {
 };
 const sources = ["a", "b", "c"].map((url) => ({ url, selector: "" }));
 
-test("continues after errors, merges matching sources per artist and leaves input unchanged", async () => {
+test("continues after errors and leaves input unchanged", async () => {
   const artists = [
     { name: "A", sources, gigs: [gig] },
     { name: "B", sources, gigs: [] },
@@ -23,33 +23,18 @@ test("continues after errors, merges matching sources per artist and leaves inpu
   assert.deepEqual(artists, before);
   assert.equal(report.checked, 6);
   assert.equal(report.logs.filter((l) => l.failed).length, 2);
-  assert.equal(report.known, 2);
-  assert.equal(report.hits.length, 1);
-  assert.equal(report.hits[0].artist.name, "B");
-  assert.deepEqual(report.hits[0].sources, ["a", "c"]);
-  assert.deepEqual(report.hits[0].related, []);
+  assert.equal(report.logs.length, 6);
 });
-test("flags alternate venues and festival dates but keeps later gigs", async () => {
-  const report = await scan(
-    [{ name: "A", sources: sources.slice(0, 1), gigs: [gig] }],
-    async () => ({
-      links: [],
-      gigs: [
-        { ...gig, venue: "Other" },
-        { ...gig, date: "2027-01-19" },
-        { ...gig, date: "2027-04-01" },
-      ],
-    }),
-  );
-  assert.deepEqual(
-    report.hits.map((h) => h.related.length),
-    [1, 1, 0],
-  );
+test("matches spelling variants and flags alternative venues and nearby dates", () => {
+  assert.ok(matches(gig, { ...gig, city: "Zurich" }));
+  assert.ok(related(gig, { ...gig, venue: "Other" }));
+  assert.ok(related(gig, { ...gig, date: "2027-01-19" }));
+  assert.ok(!related(gig, { ...gig, date: "2027-04-01" }));
 });
 
-import { parseAgenda } from "./manual.ts";
-import { extract } from "./extract.mjs";
-import { previewSource } from "./netlify/functions/preview.mjs";
+import { parseAgenda } from "../src/manual.ts";
+import { extract } from "../server/scrapers/extract.mjs";
+import { previewSource } from "../netlify/functions/preview.mjs";
 
 test("manual and restricted sources never request a page", async () => {
   const sources = [
@@ -93,7 +78,6 @@ test("browser mode extracts a rendered Nitepunk row", async () => {
 });
 
 test("retry uses current sources for the right artist and skips removed or manual links", async () => {
-  const { retryArtists, scanProgress } = await import("./scan.ts");
   const source = (url, selector = "") => ({ url, selector });
   const a = { name: "One", gigs: [], sources: [
     source("https://a.com"), source("https://b.com"), source("https://c.com"),
@@ -105,7 +89,7 @@ test("retry uses current sources for the right artist and skips removed or manua
       throw Error("HTTP 429");
     return { gigs: [], links: [] };
   });
-  const saved = JSON.parse(JSON.stringify(scanProgress(report)));
+  const saved = JSON.parse(JSON.stringify(report));
   assert.equal("hits" in saved, false);
   a.sources[0].selector = "#fixed";
   a.sources[2].mode = "manual";

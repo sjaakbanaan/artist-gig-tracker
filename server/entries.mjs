@@ -1,4 +1,4 @@
-import { manualOnly } from "../modes.mjs";
+import { manualOnly } from "../shared/modes.mjs";
 export function entries(artists, today) {
   return artists
     .map(({ name, sources, gigs }) => ({

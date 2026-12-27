@@ -1,10 +1,10 @@
 import { cacheDashboard, watchDashboard, type Gig, type PublicArtist } from "./dashboardCache";
 import { sourceLinks } from "./sourceLinks";
-import { identity, type Queue, type Decisions, type Proposal } from "./review";
-import { modeFor, manualOnly, skiddleArtistId, type Mode } from "./modes.mjs";
+import { identity, type Queue, type Decisions, type Proposal } from "../shared/review";
+import { modeFor, manualOnly, skiddleArtistId, type Mode } from "../shared/modes.mjs";
 import { parseAgenda } from "./manual";
-import { retryArtists, scanProgress, type ScanProgress } from "./scan";
-import { collectManual, publishManual } from "./server/manual.mjs";
+import { retryArtists, type ScanProgress } from "../shared/scan";
+import { collectManual, publishManual } from "../shared/manualScan.mjs";
 import { useState, useEffect, useRef, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { initializeApp } from "firebase/app";
@@ -22,7 +22,7 @@ import {
   getDoc,
   runTransaction,
 } from "firebase/firestore/lite";
-import config from "./config.json";
+import config from "../firebase/config.json";
 import "./style.css";
 
 type Source = {
@@ -618,7 +618,7 @@ function Editor({ initial }: { initial: Artist[] }) {
     try {
       let progress: ScanProgress = { total: 0, checked: 0, manual: 0, logs: [] };
       const items = await collectManual(targets, preview, (value) => {
-        progress = scanProgress(value);
+        progress = value;
         setReport(progress);
       });
       const result = await runTransaction(db, async (batch) => {

@@ -1,7 +1,7 @@
-import { sourceUrl } from "../../partyflock.mjs";
-import { skiddle } from "../../server/skiddle.mjs";
-import { manualOnly, skiddleArtistId } from "../../modes.mjs";
-import { extract } from "../../extract.mjs";
+import { sourceUrl } from "../../server/scrapers/partyflock.mjs";
+import { skiddle } from "../../server/scrapers/skiddle.mjs";
+import { manualOnly, skiddleArtistId } from "../../shared/modes.mjs";
+import { extract } from "../../server/scrapers/extract.mjs";
 import { get } from "node:https";
 import { lookup } from "node:dns/promises";
 import ip from "ipaddr.js";
@@ -90,7 +90,7 @@ export async function handlePreview(req, render) {
 
 export default (req) =>
   handlePreview(req, async (...args) =>
-    (await import("../../browser.mjs")).render(...args),
+    (await import("../../server/scrapers/browser.mjs")).render(...args),
   );
 
 export async function previewSource({ url, selector, mode = "auto" }, render) {

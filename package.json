@@ -4,26 +4,45 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node prepare-rules.mjs && tsc --noEmit && vite build",
-    "deploy:rules": "node prepare-rules.mjs && npx firebase-tools deploy --only firestore:rules --project sjaak-gig-tracker",
-    "test:imanu": "node scripts/imanu.mjs"
+    "build": "node scripts/prepare-rules.mjs && yarn verify && vite build",
+    "deploy:rules": "node scripts/prepare-rules.mjs && npx firebase-tools deploy --only firestore:rules --project sjaak-gig-tracker",
+    "test": "node --test tests/*.test.mjs",
+    "verify": "tsc --noEmit && knip && yarn test",
+    "status": "node scripts/maintenance/status.mjs"
   },
   "dependencies": {
     "@sparticuz/chromium": "^158.0.1",
-    "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
     "cheerio": "^1.2.0",
     "firebase": "^13.5.1",
     "ipaddr.js": "^2.5.0",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "knip": "^6.59.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   },
-  "devDependencies": {
-    "playwright": "^1.66.1"
+  "knip": {
+    "entry": [
+      "src/main.tsx",
+      "netlify/functions/*.mjs",
+      "tests/*.test.mjs",
+      "scripts/setup-cloud.mjs"
+    ],
+    "project": [
+      "src/**/*.{ts,tsx,css}",
+      "shared/**/*.{ts,mjs,mts}",
+      "server/**/*.mjs",
+      "scripts/**/*.mjs",
+      "netlify/**/*.mjs",
+      "tests/**/*.mjs",
+      "*.{ts,mjs,tsx}"
+    ]
   }
 }

@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { existsSync } from "node:fs";
-import { publicAddress } from "./netlify/functions/preview.mjs";
-import { manualOnly } from "./modes.mjs";
+import { publicAddress } from "../../netlify/functions/preview.mjs";
+import { manualOnly } from "../../shared/modes.mjs";
 import { extract } from "./extract.mjs";
 
 // A cold Lambda extracts Chromium into a shared /tmp executable.

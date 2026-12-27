@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeRun } from "./review.ts";
+import { mergeRun } from "../shared/review.ts";
 const source = "https://ra.co/dj/imanu/tour-dates";
 const gig = {
   artist: "IMANU",

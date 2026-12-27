@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { entries } from "./entries.mjs";
-import { localDate, publish } from "./publish.mjs";
-import { mergeRun } from "../review.ts";
+import { localDate, publish } from "../shared/publish.mjs";
+import { mergeRun } from "../shared/review.ts";
 
 export class Invalid extends Error {
   constructor(message, status = 422) {
@@ -29,11 +29,6 @@ export function access(authorization, policy, now) {
     hour < 12
   )
     return "weekly:" + day;
-  if (
-    timingSafeEqual(hash, Buffer.from(policy.trial, "hex")) &&
-    now.getTime() < policy.until
-  )
-    return "trial:" + policy.until;
   return null;
 }
 export function manifest(artists, today, slot) {
