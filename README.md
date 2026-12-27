@@ -115,6 +115,9 @@ JS
 
 | Setting | Where | Purpose |
 | --- | --- | --- |
+| TELEGRAM_BOT_TOKEN | Netlify Functions | Private bot credential. Never expose it to Vite or commit it. |
+| TELEGRAM_WEBHOOK_SECRET | Netlify Functions | Random secret shared only with the Telegram webhook. |
+| TELEGRAM_CHAT_ID | Netlify Functions | Numeric ID of the verified private recipient. |
 | ADMIN_EMAIL | Local .env and Netlify build environment | Fills in the verified administrator address in the rules template. |
 | TRACKER_WORKER | Netlify Functions | Base64-encoded JSON with the limited Firebase worker account and the internal call secret. |
 | CODEX_POLICY | Netlify Functions | Base64-encoded JSON with hashes of access codes and the expiry time of the test code. |
@@ -139,7 +142,7 @@ The app stores the content of each document as JSON in the `json` field.
 | private/codex | Open proposals and weekly reports |
 | private/codexDecisions | Saved choices per gig |
 | private/manual | Latest manual scan, including source results and errors |
-| private/daily | Daily scan reports |
+| private/daily | Daily scan reports and a separate telegram delivery ledger |
 
 The public and private versions are updated together in a transaction when publishing. The storage is intended for a small list. Check document size and scan duration as the list grows.
 
@@ -150,6 +153,16 @@ The public and private versions are updated together in a transaction when publi
 **Weekly on Sunday.** The separate Codex cloud task is scheduled for 10:00 Amsterdam time. The weekly code works on Sunday from 09:00 to 12:00. The task fetches the selected sources via `GET /api/codex/artists` and delivers one result per week via `POST /api/codex/results`. The server validates the result before publication. A Netlify deploy does not create this external schedule.
 
 When rotating the weekly code, the Netlify configuration and the private instructions of the cloud task must stay in sync. First check the fixed site ID in `scripts/setup-cloud.mjs`. The script changes the production configuration and also generates a temporary test code. Do not use it as part of a normal build.
+
+### Telegram notifications
+
+The scheduled function in `netlify/functions/telegram.mjs` checks the saved artist list once an hour at minute 10. It requires the bot token, chat ID and the existing worker credentials. The first run records upcoming Dutch gigs without sending old announcements. Later runs send the artist, date, venue, city and event link for each new Dutch gig. This includes approved proposals and manually saved shows. Pending proposals do not trigger alerts.
+
+The function handles up to five notifications per run. It records successful deliveries and retries failed sends on the next run. A short lease prevents overlapping runs. If Telegram accepts a message but the delivery record cannot be saved, a retry may send it again. Keep the delivery ledger when updating daily reports. Resetting it makes the next run a silent baseline.
+
+The webhook at `/.netlify/functions/telegram-start` responds to `/start` in the configured private chat only. Register it with Telegram using `setWebhook` and the matching `secret_token`. The webhook does not run scans or change recipients.
+
+To change recipients, start a private chat with the bot, verify the intended chat ID, update the production variables and redeploy. Never paste the bot token into a public URL, issue, or log. Run `node --test server/telegram.test.mjs` to test with mock messages.
 
 ## Publish on Netlify
 

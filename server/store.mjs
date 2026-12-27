@@ -43,6 +43,19 @@ export async function connect(account, fn) {
     return await fn({
       artists: async () => parse(await getDoc(artists), []),
       daily: async () => parse(await getDoc(daily), []),
+      // Keep bot delivery state separate from scan history in the worker's
+      // existing private document. Never send messages inside a transaction.
+      telegram: (apply) =>
+        runTransaction(db, async (tx) => {
+          const [a, d] = await Promise.all([tx.get(artists), tx.get(daily)]);
+          const list = parse(a, null);
+          if (!Array.isArray(list)) throw Error("Missing artist list");
+          const before = d.data()?.telegram;
+          const { state, result } = apply(list, before ? JSON.parse(before) : null);
+          const after = JSON.stringify(state);
+          if (before !== after) tx.set(daily, { telegram: after }, { merge: true });
+          return result;
+        }),
       commit: (apply) =>
         runTransaction(db, async (tx) => {
           const [a, q, d, h] = await Promise.all(
@@ -59,7 +72,7 @@ export async function connect(account, fn) {
           if (!result) return;
           tx.set(artists, pack(state.artists));
           tx.set(queue, pack(state.queue));
-          tx.set(daily, pack(state.history.slice(0, 60)));
+          tx.set(daily, pack(state.history.slice(0, 60)), { merge: true });
           tx.set(
             doc(db, "public/dashboard"),
             pack(state.artists.map(({ name, gigs }) => ({ name, gigs }))),
