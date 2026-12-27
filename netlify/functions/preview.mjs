@@ -1,5 +1,6 @@
 import { sourceUrl } from "../../partyflock.mjs";
-import { manualOnly } from "../../modes.mjs";
+import { skiddle } from "../../server/skiddle.mjs";
+import { manualOnly, skiddleArtistId } from "../../modes.mjs";
 import { extract } from "../../extract.mjs";
 import { get } from "node:https";
 import { lookup } from "node:dns/promises";
@@ -95,6 +96,8 @@ export default (req) =>
 export async function previewSource({ url, selector, mode = "auto" }, render) {
   url = sourceUrl(url);
   if (manualOnly(url) || mode === "manual") throw Error("Manual source");
+  const id = skiddleArtistId(url);
+  if (id) return skiddle(id);
   if (mode === "browser" && !render)
     throw Error("Browser mode requires yarn dev");
   let result;

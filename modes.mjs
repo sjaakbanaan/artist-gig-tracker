@@ -15,3 +15,11 @@ export function manualOnly(url) {
 export function modeFor(source) {
   return manualOnly(source.url) ? "manual" : source.mode || "auto";
 }
+
+export function skiddleArtistId(value) {
+  if (!URL.canParse(value)) return;
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.port || url.username || url.password ||
+      !/^(www\.)?skiddle\.com$/.test(url.hostname)) return;
+  return /^\/artists\/(?:[^/]+-)?(\d+)\/?$/i.exec(url.pathname)?.[1];
+}

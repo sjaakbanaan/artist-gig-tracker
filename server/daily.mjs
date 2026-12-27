@@ -40,7 +40,7 @@ export async function collect(artists, preview) {
           const error = String(e.message).split('\n')[0].slice(0, 160);
           if (
             attempt === 1 &&
-            !/403|Selector|Manual source|Public sites|HTTPS domain|429/.test(
+            !/Skiddle:|403|Selector|Manual source|Public sites|HTTPS domain|429/.test(
               error
             )
           ) {

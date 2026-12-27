@@ -57,6 +57,7 @@ The last completed manual scan report stays visible in admin after a reload. It 
 An optional CSS selector such as `#content .agenda` limits the search area. The selected HTML still needs a recognizable structure. A selector that places structured data outside the search area can produce fewer results.
 
 - **Own sites, booking agencies, and Songkick** are read through JSON-LD, embedded page data, and supported tour blocks, among other methods. A new site with free-form text may need its own parser.
+- **Skiddle** uses the official [Events API](https://www.skiddle.com/api/) for HTTPS artist profiles such as [Noisia](https://www.skiddle.com/artists/Noisia-123457672/). Paste the profile URL and choose **Skiddle API** or leave the automatic selection in place. No selector is required. Preview, manual sync and daily scans use the numeric profile ID and check the returned lineup. Multiple-day festivals go to review because the start date may differ from the artist’s performance date. Responses are cached for up to an hour per running server process. Keep the Skiddle attribution and original event links intact. See the [API terms](https://www.skiddle.com/api/join.php) for non-commercial usage.
 - **Partyflock** uses HTML microdata on artist pages. For [Ring Noord](https://partyflock.nl/artist/194115:ring-noord), Auto without a selector is enough. The scanner strips UTM parameters before fetching and reads the date, event title, city, country, and event link. Only when the title is missing is the venue name used. The local date is kept for a show around midnight. For a lineup spread across all days, the administrator must check the performance day.
 - **Linktree and Link.me** can yield tour links. Add the relevant destination page as a source yourself. The scanner does not follow an unlimited chain of links.
 - **LiveOnPulse** uses artist links such as `https://liveonpulse.com/artists/djrum`. The weekly task also searches indexed event pages on this platform. Shows can be missing if the index is incomplete. Choose Manual to take an artist link out of the weekly task.
@@ -118,6 +119,7 @@ JS
 | TELEGRAM_BOT_TOKEN | Netlify Functions | Private bot credential. Never expose it to Vite or commit it. |
 | TELEGRAM_WEBHOOK_SECRET | Netlify Functions | Random secret shared only with the Telegram webhook. |
 | TELEGRAM_CHAT_ID | Netlify Functions | Numeric ID of the verified private recipient. |
+| SKIDDLE_API_KEY | Local .env and Netlify Functions | Skiddle API access for artist pages. Restart Vite after changing the local key. Never use a VITE_ prefix. |
 | ADMIN_EMAIL | Local .env and Netlify build environment | Fills in the verified administrator address in the rules template. |
 | TRACKER_WORKER | Netlify Functions | Base64-encoded JSON with the limited Firebase worker account and the internal call secret. |
 | CODEX_POLICY | Netlify Functions | Base64-encoded JSON with hashes of access codes and the expiry time of the test code. |

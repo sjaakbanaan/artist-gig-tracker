@@ -1,7 +1,7 @@
 import { cacheDashboard, watchDashboard, type Gig, type PublicArtist } from "./dashboardCache";
 import { sourceLinks } from "./sourceLinks";
 import { identity, type Queue, type Decisions, type Proposal } from "./review";
-import { modeFor, manualOnly, type Mode } from "./modes.mjs";
+import { modeFor, manualOnly, skiddleArtistId, type Mode } from "./modes.mjs";
 import { parseAgenda } from "./manual";
 import { retryArtists, scanProgress, type ScanProgress } from "./scan";
 import { collectManual, publishManual } from "./server/manual.mjs";
@@ -90,6 +90,14 @@ function countryCode(value: string) {
 function hashCountry() {
   const hash = location.hash.slice(1);
   return /^[a-z]{2}$/i.test(hash) ? countryCodes.get(hash.toLowerCase()) ?? "" : "";
+}
+
+function SkiddleCredit({ url }: { url: string }) {
+  if (!/^https:\/\/(www\.)?skiddle\.com\//i.test(url)) return null;
+  return (
+    <img src="/skiddle.png" alt="Skiddle" title="Source: Skiddle"
+      className="ml-2 inline-block h-5 w-auto align-middle" />
+  );
 }
 
 function Board({ artists }: { artists: PublicArtist[] }) {
@@ -196,7 +204,7 @@ function Board({ artists }: { artists: PublicArtist[] }) {
                   </small>
                 )}
               </strong>
-              <div className="col-start-2 md:col-auto">{g.venue}</div>
+              <div className="col-start-2 md:col-auto">{g.venue}<SkiddleCredit url={g.url} /></div>
               <div className="col-start-2 md:col-auto">
                 {isNL ? (
                   <span className="font-semibold text-orange-300">
@@ -385,7 +393,7 @@ function ReviewRow({
             rel="noreferrer"
             href={proposal.url}
           >
-            {new URL(proposal.url).hostname} ↗
+            {new URL(proposal.url).hostname}<SkiddleCredit url={proposal.url} /> ↗
           </a>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -875,7 +883,7 @@ function Editor({ initial }: { initial: Artist[] }) {
                       rel="noreferrer"
                     >
                       {gig.date} · <strong>{artist}</strong> · {gig.venue} ·{" "}
-                      {gig.city}, {gig.country} ↗
+                      {gig.city}, {gig.country}<SkiddleCredit url={gig.url} /> ↗
                     </a>
                   ))}
                 </>
@@ -989,6 +997,7 @@ function Editor({ initial }: { initial: Artist[] }) {
                 </label>
               )}
               {a.sources.map((s, j) => {
+                const skiddle = skiddleArtistId(s.url);
                 const weekly = manualOnly(s.url) && s.weekly !== false;
                 const manual = modeFor(s) === "manual";
                 const r =
@@ -999,7 +1008,7 @@ function Editor({ initial }: { initial: Artist[] }) {
                       <select
                         className={field}
                         aria-label="Source mode"
-                        value={weekly ? "codex" : modeFor(s)}
+                        value={weekly ? "codex" : skiddle && !manual ? "auto" : modeFor(s)}
                         onChange={(e) => {
                           if (manualOnly(s.url)) {
                             s.weekly = e.target.value === "codex";
@@ -1011,6 +1020,8 @@ function Editor({ initial }: { initial: Artist[] }) {
                       >
                         {manualOnly(s.url) ? (
                           <option value="codex">Codex · weekly</option>
+                        ) : skiddle ? (
+                          <option value="auto">Skiddle API</option>
                         ) : (
                           <>
                             {" "}
@@ -1047,7 +1058,7 @@ function Editor({ initial }: { initial: Artist[] }) {
                           </a>
                         )}
                       </div>
-                      {!manual && (
+                      {!manual && !skiddle && (
                         <input
                           className={field}
                           placeholder="CSS selector (optional)"
@@ -1113,6 +1124,11 @@ function Editor({ initial }: { initial: Artist[] }) {
                         {r.gigs.map((g, n) => (
                           <div key={n}>
                             {g.date} · {g.city} · {g.venue}{" "}
+                            {skiddle && (
+                              <a href={g.url} target="_blank" rel="noreferrer">
+                                <SkiddleCredit url={g.url} /> ↗{" "}
+                              </a>
+                            )}
                             {g.uncertain && " · Check festival date "}
                             <button
                               className={button}

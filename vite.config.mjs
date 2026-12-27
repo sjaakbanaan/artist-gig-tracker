@@ -1,3 +1,4 @@
+import { loadEnv } from "vite";
 import tailwind from "@tailwindcss/vite";
 
 export default {
@@ -7,6 +8,8 @@ export default {
       name: "local-preview",
       apply: "serve",
       async configureServer(server) {
+        const env = loadEnv(server.config.mode, server.config.envDir, "SKIDDLE_API_KEY");
+        if (env.SKIDDLE_API_KEY) process.env.SKIDDLE_API_KEY = env.SKIDDLE_API_KEY;
         const { render } = await import("./browser.mjs");
         const { handlePreview } =
           await import("./netlify/functions/preview.mjs");
