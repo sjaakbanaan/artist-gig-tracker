@@ -17,7 +17,7 @@ export default async function handleStart(request) {
       /^\/start(?:@artistgigtracker_bot)?(?:\s|$)/i.test(message.text || "")) {
     try {
       await sendText(
-        "✅ Je bent gekoppeld aan Gig Tracker.\n\nIk controleer elk uur om tien over het hele uur of er nieuwe gigs in Nederland zijn gepubliceerd. Je krijgt per nieuwe gig een bericht.\n\nhttps://artist-gig-tracker.netlify.app/#NL",
+        "✅ Je bent gekoppeld aan Gig Tracker.\n\nIk controleer elk uur om tien over het hele uur of er nieuwe gigs in de geselecteerde landen zijn gepubliceerd. Je krijgt per nieuwe gig een bericht.\n\nhttps://artist-gig-tracker.netlify.app/",
       );
     } catch {
       return new Response(null, { status: 503 });

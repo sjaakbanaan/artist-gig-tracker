@@ -2,7 +2,7 @@
 
 Gig Tracker collects upcoming shows for artists you follow. Visitors see the published calendar. Only the administrator can change artists, sources, and shows. The artist list lives in Firestore. You do not need to maintain a JSON file or redeploy when an artist is added.
 
-- [Dashboard](https://artist-gig-tracker.netlify.app/) · [Netherlands](https://artist-gig-tracker.netlify.app/#NL) · [Admin](https://artist-gig-tracker.netlify.app/admin)
+- [Dashboard](https://artist-gig-tracker.netlify.app/) · [Admin](https://artist-gig-tracker.netlify.app/admin)
 - React and TypeScript for the interface, Tailwind for styling, and Vite for the local server and build.
 - Firebase Authentication for sign-in, Firestore for storage, and Netlify Functions for fetching calendars.
 - A separate weekly Codex task checks Resident Advisor, Bandsintown, LiveOnPulse, and public Instagram profiles. The daily scanner does not use a language model.
@@ -26,13 +26,13 @@ If a network error occurs, the last saved gigs stay visible with a notice. The d
 
 ## What does each action do?
 
-| Action | Scope | Storage |
-| --- | --- | --- |
-| Preview | One source | Shows the found gigs, links, and optionally text. Importing adds a draft. |
-| Sync artist | The automatically readable sources of one artist | Publishes clear results immediately and queues uncertain cases for review. |
-| Scan all artists | All automatically readable sources | Same publication rules as Sync artist. |
-| Save & publish | Your changes in the editor | Saves artists, gigs, and review choices, and updates the dashboard. |
-| Refresh in the scan overview | Scan reports and reviews | Reads the recent status. Does not start a scan. |
+| Action                       | Scope                                            | Storage                                                                    |
+| ---------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Preview                      | One source                                       | Shows the found gigs, links, and optionally text. Importing adds a draft.  |
+| Sync artist                  | The automatically readable sources of one artist | Publishes clear results immediately and queues uncertain cases for review. |
+| Scan all artists             | All automatically readable sources               | Same publication rules as Sync artist.                                     |
+| Save & publish               | Your changes in the editor                       | Saves artists, gigs, and review choices, and updates the dashboard.        |
+| Refresh in the scan overview | Scan reports and reviews                         | Reads the recent status. Does not start a scan.                            |
 
 Save pending changes first. If the artist list was changed at the same time, the scanner refuses to overwrite a stale version. Keep a copy of your input if needed and reload the editor.
 
@@ -46,12 +46,12 @@ The last completed manual scan report stays visible in admin after a reload. It 
 
 ## Sources and recognition
 
-| Mode | Behavior |
-| --- | --- |
-| Auto | Reads HTML and can try a browser if the page is empty and script-driven. |
-| HTML | Reads only the received HTML. Useful for testing the parser. |
-| Browser | Opens the page with Chromium and reads the rendered HTML. |
-| Manual | Paste shows by hand, for example `16 Jan 2027 \| Paradiso \| Amsterdam \| NL`. Add them to the draft and save. |
+| Mode           | Behavior                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auto           | Reads HTML and can try a browser if the page is empty and script-driven.                                                                                |
+| HTML           | Reads only the received HTML. Useful for testing the parser.                                                                                            |
+| Browser        | Opens the page with Chromium and reads the rendered HTML.                                                                                               |
+| Manual         | Paste shows by hand, for example `16 Jan 2027 \| Paradiso \| Amsterdam \| NL`. Add them to the draft and save.                                          |
 | Codex · weekly | Only for supported links from Resident Advisor, Bandsintown, LiveOnPulse, and public Instagram profiles. The separate cloud task checks the saved URLs. |
 
 An optional CSS selector such as `#content .agenda` limits the search area. The selected HTML still needs a recognizable structure. A selector that places structured data outside the search area can produce fewer results.
@@ -75,7 +75,7 @@ All scan routes use `shared/publish.mjs`. The scanner compares results with know
 
 **Accept** puts a proposal into the draft. Use **Edit** to correct the details first. **Ignore** remembers the rejection after you use **Save & publish**. The identity consists of artist, date, city, and venue. Another source with the same identity can therefore also be skipped. There is no restore button for saved rejections.
 
-The dashboard shows upcoming gigs by date in the Europe/Amsterdam time zone. You can filter by artist, country, city, and month. Only the country filter is in the shareable URL, for example `/#NL` or `/#BE`. Reset clears the filters and the country code.
+The dashboard shows upcoming gigs by date in the Europe/Amsterdam time zone. You can filter by artist, country, city, and month. The artist dropdown shows each artist’s total upcoming gigs across all countries, cities and months, regardless of active filters. Only the country filter is in the shareable URL, for example `/#NL` or `/#BE`. Reset clears the filters and the country code.
 
 ## Local development
 
@@ -115,17 +115,17 @@ JS
 
 ## Configuration and access
 
-| Setting | Where | Purpose |
-| --- | --- | --- |
-| TELEGRAM_BOT_TOKEN | Netlify Functions | Private bot credential. Never expose it to Vite or commit it. |
-| TELEGRAM_WEBHOOK_SECRET | Netlify Functions | Random secret shared only with the Telegram webhook. |
-| TELEGRAM_CHAT_ID | Netlify Functions | Numeric ID of the verified private recipient. |
-| SKIDDLE_API_KEY | Local .env and Netlify Functions | Skiddle API access for artist pages. Restart Vite after changing the local key. Never use a VITE_ prefix. |
-| ADMIN_EMAIL | Local .env and Netlify build environment | Fills in the verified administrator address in the rules template. |
-| TRACKER_WORKER | Netlify Functions | Base64-encoded JSON with the limited Firebase worker account and the internal call secret. |
-| CODEX_POLICY | Netlify Functions | Base64-encoded JSON with the weekly access code hash. |
-| .env.worker | Local only, if needed | Worker account for local maintenance scripts. |
-| .env.weekly | Local only, if needed | Private weekly access code. |
+| Setting                 | Where                                    | Purpose                                                                                                   |
+| ----------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| TELEGRAM_BOT_TOKEN      | Netlify Functions                        | Private bot credential. Never expose it to Vite or commit it.                                             |
+| TELEGRAM_WEBHOOK_SECRET | Netlify Functions                        | Random secret shared only with the Telegram webhook.                                                      |
+| TELEGRAM_CHAT_ID        | Netlify Functions                        | Numeric ID of the verified private recipient.                                                             |
+| SKIDDLE_API_KEY         | Local .env and Netlify Functions         | Skiddle API access for artist pages. Restart Vite after changing the local key. Never use a VITE_ prefix. |
+| ADMIN_EMAIL             | Local .env and Netlify build environment | Fills in the verified administrator address in the rules template.                                        |
+| TRACKER_WORKER          | Netlify Functions                        | Base64-encoded JSON with the limited Firebase worker account and the internal call secret.                |
+| CODEX_POLICY            | Netlify Functions                        | Base64-encoded JSON with the weekly access code hash.                                                     |
+| .env.worker             | Local only, if needed                    | Worker account for local maintenance scripts.                                                             |
+| .env.weekly             | Local only, if needed                    | Private weekly access code.                                                                               |
 
 Base64 is not encryption. Keep these values out of Git, browser code, logs, and screenshots. Do not use a VITE_ prefix for secrets. The public Firebase client configuration does not grant admin rights by itself.
 
@@ -138,14 +138,14 @@ Base64 is not encryption. Keep these values out of Git, browser code, logs, and 
 
 The app stores the content of each document as JSON in the `json` field.
 
-| Path | Content |
-| --- | --- |
-| public/dashboard | Publicly readable artist names and gigs |
-| private/artists | Artists, sources, source status, and gigs |
-| private/codex | Open proposals and weekly reports |
-| private/codexDecisions | Saved choices per gig |
-| private/manual | Latest manual scan, including source results and errors |
-| private/daily | Daily scan reports and a separate telegram delivery ledger |
+| Path                   | Content                                                    |
+| ---------------------- | ---------------------------------------------------------- |
+| public/dashboard       | Publicly readable artist names and gigs                    |
+| private/artists        | Artists, sources, source status, and gigs                  |
+| private/codex          | Open proposals and weekly reports                          |
+| private/codexDecisions | Saved choices per gig                                      |
+| private/manual         | Latest manual scan, including source results and errors    |
+| private/daily          | Daily scan reports and a separate telegram delivery ledger |
 
 The public and private versions are updated together in a transaction when publishing. The storage is intended for a small list. Check document size and scan duration as the list grows.
 
@@ -159,7 +159,9 @@ When rotating the weekly code, the Netlify configuration and the private instruc
 
 ### Telegram notifications
 
-The scheduled function in `netlify/functions/telegram.mjs` checks the saved artist list once an hour at minute 10. It requires the bot token, chat ID and the existing worker credentials. The first run records upcoming Dutch gigs without sending old announcements. Later runs send the artist, date, venue, city and event link for each new Dutch gig. This includes approved proposals and manually saved shows. Pending proposals do not trigger alerts.
+Open **Telegram alerts** in `/admin`, select one or more countries and click **Save & publish**. The default is the Netherlands. Clearing the selection pauses alerts. Enabling a country skips gigs already published there.
+
+The scheduled function in `netlify/functions/telegram.mjs` checks the saved artist list once an hour at minute 10. It requires the bot token, chat ID and the existing worker credentials. The first run records upcoming gigs in the selected countries without sending old announcements. Later runs send the artist, date, venue, city and event link for each new gig in those countries. This includes approved proposals and manually saved shows. Pending proposals do not trigger alerts.
 
 The function handles up to five notifications per run. It records successful deliveries and retries failed sends on the next run. A short lease prevents overlapping runs. If Telegram accepts a message but the delivery record cannot be saved, a retry may send it again. Keep the delivery ledger when updating daily reports. Resetting it makes the next run a silent baseline.
 
@@ -180,15 +182,15 @@ Then check the homepage, `/#NL`, `/admin`, and `/favicon.svg`. After the next sc
 
 ## Troubleshooting
 
-| Symptom | Check |
-| --- | --- |
-| HTTP 429 | The source is rate-limiting requests. Wait before trying again. Use a direct artist link without tracking parameters. |
-| No gigs, no error | Check the page via ↗, try Preview without a selector, and compare HTML with Browser. Also check whether the shows are still upcoming. |
-| Sync artist is greyed out | Check that there is at least one source in Auto, HTML, or Browser. |
-| Gig is missing on the dashboard | Clear the filters, reload the dashboard, and check the date, proposals, previously ignored listings, and duplicate venues. |
-| Scan reports a conflict | The data was changed elsewhere. Reload the editor before scanning again. |
-| Weekly report is missing | Check the external schedule, the Amsterdam time window, the weekly code, and the Netlify function logs. |
-| No access to admin | Check the verified email address and the published Firestore rules. |
+| Symptom                         | Check                                                                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP 429                        | The source is rate-limiting requests. Wait before trying again. Use a direct artist link without tracking parameters.                 |
+| No gigs, no error               | Check the page via ↗, try Preview without a selector, and compare HTML with Browser. Also check whether the shows are still upcoming. |
+| Sync artist is greyed out       | Check that there is at least one source in Auto, HTML, or Browser.                                                                    |
+| Gig is missing on the dashboard | Clear the filters, reload the dashboard, and check the date, proposals, previously ignored listings, and duplicate venues.            |
+| Scan reports a conflict         | The data was changed elsewhere. Reload the editor before scanning again.                                                              |
+| Weekly report is missing        | Check the external schedule, the Amsterdam time window, the weekly code, and the Netlify function logs.                               |
+| No access to admin              | Check the verified email address and the published Firestore rules.                                                                   |
 
 ## Code map
 

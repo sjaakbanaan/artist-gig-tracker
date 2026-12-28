@@ -1,19 +1,20 @@
+import { countryCode } from "../shared/countries.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { identity } from "../shared/review.ts";
 import { localDate } from "../shared/publish.mjs";
 
-function upcoming(artists, day) {
+function upcoming(artists, day, countries) {
   return artists.flatMap(({ name, gigs }) =>
     gigs.filter((gig) => gig.date >= day &&
-      /^(nl|nld|nederland|(?:the )?netherlands)$/i.test(gig.country?.trim()))
+      countries.includes(countryCode(gig.country ?? "")))
       .map((gig) => ({ ...gig, artist: name, id: identity(name, gig) })),
   );
 }
 
 export function claim(artists, previous, now, owner) {
   const day = localDate(new Date(now));
-  const gigs = upcoming(artists, day);
+  const gigs = upcoming(artists, day, previous?.countries ?? ["NL"]);
   const state = previous ?? { seen: [], lease: null };
   if (state.lease?.until > now) return { state, result: [] };
   state.lease = null;
@@ -41,9 +42,11 @@ export function message(gig) {
   const date = new Date(gig.date + "T12:00:00Z").toLocaleDateString("nl-NL", {
     timeZone: "Europe/Amsterdam", dateStyle: "full",
   });
+  const code = countryCode(gig.country);
+  const flag = String.fromCodePoint(...[...code].map((letter) => 127397 + letter.charCodeAt(0)));
   const url = /^https:\/\//.test(gig.url) && URL.canParse(gig.url)
-    ? gig.url : "https://artist-gig-tracker.netlify.app/#NL";
-  return `🇳🇱 Nieuwe gig · ${gig.artist}\n${date}\n${gig.venue} · ${gig.city}\n\n${url}`;
+    ? gig.url : `https://artist-gig-tracker.netlify.app/#${code}`;
+  return `${flag} Nieuwe gig · ${gig.artist}\n${date}\n${gig.venue} · ${gig.city}\n\n${url}`;
 }
 
 function sendTelegram(gig) {

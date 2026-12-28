@@ -74,3 +74,20 @@ test("hourly schedule and private /start webhook", async (t) => {
   assert.equal(send.mock.callCount(), 1);
   assert.equal(JSON.parse(send.mock.calls[0].arguments[1].body).chat_id, "123");
 });
+
+test("country changes skip existing gigs, preserve pending deliveries and allow pausing", async () => {
+  const { changeCountries, selectedCountries } = await import("../shared/telegramSettings.ts");
+  const belgian = { ...gig, city: "Gent", country: "België", url: "" };
+  const artists = [{ name: "Djrum", gigs: [gig, belgian] }];
+  const raw = JSON.stringify({ seen: [], lease: null });
+  assert.deepEqual(selectedCountries(raw), ["NL"]);
+  const updated = changeCountries(raw, ["BE", "NL"], artists, "2026-01-01");
+  const state = JSON.parse(updated);
+  artists[0].gigs.push({ ...belgian, city: "Brussels", country: "Belgium" });
+  const result = claim(artists, structuredClone(state), Date.now(), "test").result;
+  assert.deepEqual(result.map((g) => g.city), ["Amsterdam", "Brussels"]);
+  assert.match(message(result[1]), /^🇧🇪 .*#BE$/s);
+  const off = changeCountries(updated, [], artists, "2026-01-01");
+  assert.deepEqual(selectedCountries(off), []);
+  assert.deepEqual(claim(artists, JSON.parse(off), Date.now(), "test").result, []);
+});

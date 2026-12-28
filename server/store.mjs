@@ -19,7 +19,7 @@ export function credentials() {
   );
 }
 const parse = (snapshot, fallback) =>
-  snapshot.exists() ? JSON.parse(snapshot.data().json) : fallback;
+  snapshot.data()?.json ? JSON.parse(snapshot.data().json) : fallback;
 const pack = (data) => {
   const json = JSON.stringify(data);
   if (Buffer.byteLength(json) > 1000000) throw Error("Firestore document full");

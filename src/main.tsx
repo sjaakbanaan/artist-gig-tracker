@@ -1,3 +1,6 @@
+import { countryCode, countryCodes } from "../shared/countries";
+import { changeCountries, selectedCountries } from "../shared/telegramSettings";
+import { TelegramCountries } from "./TelegramCountries";
 import { cacheDashboard, watchDashboard, type Gig, type PublicArtist } from "./dashboardCache";
 import { sourceLinks } from "./sourceLinks";
 import { identity, type Queue, type Decisions, type Proposal } from "../shared/review";
@@ -68,25 +71,6 @@ const subheading =
   "mt-[35px] border-b py-3 font-mono text-sm font-bold tracking-[2px] uppercase text-accent";
 const note = "my-3.5 text-sm text-muted";
 
-const countryCodes = new Map([
-  ["nld", "NL"], ["the netherlands", "NL"], ["uk", "GB"], ["usa", "US"],
-]);
-for (const locale of ["en", "nl"]) {
-  const regions = new Intl.DisplayNames(locale, { type: "region", fallback: "none" });
-  for (let i = 0; i < 26 * 26; i++) {
-    const code = String.fromCharCode(65 + Math.floor(i / 26), 65 + i % 26);
-    const name = regions.of(code);
-    if (name) {
-      countryCodes.set(name.toLowerCase(), code);
-      countryCodes.set(code.toLowerCase(), code);
-    }
-  }
-}
-
-function countryCode(value: string) {
-  return countryCodes.get(value.trim().toLowerCase()) ?? value.trim();
-}
-
 function hashCountry() {
   const hash = location.hash.slice(1);
   return /^[a-z]{2}$/i.test(hash) ? countryCodes.get(hash.toLowerCase()) ?? "" : "";
@@ -125,6 +109,8 @@ function Board({ artists }: { artists: PublicArtist[] }) {
     )
     .filter((g) => g.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date));
+  const counts = new Map<string, number>();
+  for (const { artist } of gigs) counts.set(artist, (counts.get(artist) ?? 0) + 1);
   const keys = ["artist", "country", "city", "month"] as const;
   const rows = gigs.filter((g) =>
     keys.every((k, i) => !filters[i] || g[k] === filters[i]),
@@ -156,7 +142,9 @@ function Board({ artists }: { artists: PublicArtist[] }) {
             ]
               .sort()
               .map((v) => (
-                <option key={v}>{v}</option>
+                <option key={v} value={v}>
+                  {k === "artist" ? `${v} (${counts.get(v) ?? 0})` : v}
+                </option>
               ))}
           </select>
         ))}
@@ -452,6 +440,8 @@ function ReviewRow({
     </article>
   );
 }
+const dailyDoc = doc(db, "private/daily");
+
 function Editor({ initial }: { initial: Artist[] }) {
   const [pasteTargets] = useState(() => new WeakSet<Artist>());
   const focusArtist = useRef<number | null>(null);
@@ -472,7 +462,10 @@ function Editor({ initial }: { initial: Artist[] }) {
   const [fail, setFail] = useState(false);
   const [decisions, choose] = useState<Decisions>({});
   const [changed, dirty] = useState(false);
-  const hasChanges = changed || JSON.stringify(artists) !== snapshot;
+  const [savedCountries, setSavedCountries] = useState<string[]>();
+  const [countries, setCountries] = useState<string[]>();
+  const countriesChanged = countries?.join() !== savedCountries?.join();
+  const hasChanges = countriesChanged || changed || JSON.stringify(artists) !== snapshot;
   const revision = useRef(0);
   const [report, setReport] = useState<ScanProgress>();
   const [completed, setCompleted] = useState<SavedScan>();
@@ -499,12 +492,15 @@ function Editor({ initial }: { initial: Artist[] }) {
       const [q, d, h, manual] = await Promise.all([
         getDoc(queueDoc),
         getDoc(decisionsDoc),
-        getDoc(doc(db, "private/daily")),
+        getDoc(dailyDoc),
         getDoc(manualDoc),
       ]);
       if (version !== revision.current) return;
       if (manual.exists()) displayScan(JSON.parse(manual.data().json));
-      showHistory(h.exists() ? JSON.parse(h.data().json) : []);
+      const selected = selectedCountries(h.data()?.telegram);
+      setSavedCountries((previous) => previous ?? selected);
+      setCountries((previous) => previous ?? selected);
+      showHistory(JSON.parse(h.data()?.json ?? "[]"));
       setQueue(
         q.exists() ? JSON.parse(q.data().json) : { pending: [], runs: [] },
       );
@@ -557,6 +553,13 @@ function Editor({ initial }: { initial: Artist[] }) {
           throw Error(
             "A newer scan or edit was saved. Reload before editing again.",
           );
+        if (countriesChanged && countries) {
+          const ledger = (await batch.get(dailyDoc)).data()?.telegram;
+          if (selectedCountries(ledger).join() !== savedCountries?.join())
+            throw Error("Telegram settings changed. Reload before saving.");
+          const telegram = changeCountries(ledger, countries, JSON.parse(snapshot), today);
+          batch.set(dailyDoc, { telegram }, { merge: true });
+        }
         batch.set(privateDoc, { json: JSON.stringify(artists) });
         batch.set(dashboard, {
           json: JSON.stringify(
@@ -573,6 +576,7 @@ function Editor({ initial }: { initial: Artist[] }) {
       choose(actions);
       artists.forEach((artist) => pasteTargets.delete(artist));
       remember(JSON.stringify(artists));
+      setSavedCountries(countries);
       dirty(false);
       status("Saved");
     } catch (e) {
@@ -729,6 +733,12 @@ function Editor({ initial }: { initial: Artist[] }) {
             </button>
             {busy ? "Working…" : !hasChanges && msg === "Unsaved changes" ? "" : msg}
           </div>
+          {countries && (
+            <TelegramCountries selected={countries} onChange={(next) => {
+              setCountries(next);
+              status("Unsaved changes");
+            }} />
+          )}
           <section className="my-4 rounded-lg border border-divider bg-row p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong className="text-accent">
@@ -1221,16 +1231,21 @@ function Editor({ initial }: { initial: Artist[] }) {
   );
 }
 function App() {
+  const [signedIn, setSignedIn] = useState(false);
   const [data, set] = useState<Artist[]>(),
     [publicData, setPublicData] = useState<PublicArtist[]>(),
     [msg, status] = useState("Loading…");
   useEffect(() => {
     if (!admin) return watchDashboard(load, setPublicData, status);
+  }, []);
+  useEffect(() => {
     const read = () =>
       load()
         .then(set)
         .catch(() => status("Unable to load. Check your account permissions."));
     return onAuthStateChanged(auth, (u) => {
+      setSignedIn(Boolean(u));
+      if (!admin) return;
       if (u?.emailVerified) void read();
       else {
         set(undefined);
@@ -1248,15 +1263,14 @@ function App() {
           <a className="hover:text-accent" href={admin ? "/" : "/admin"}>
             {admin ? "Dashboard" : "Admin"} ↗
           </a>
-          {admin && auth.currentUser && (
-            <button
-              type="button"
-              className={button + " px-3 py-2 tracking-normal"}
-              onClick={() => signOut(auth)}
-            >
-              Sign out
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!signedIn}
+            className={button + " px-3 py-2 tracking-normal disabled:invisible"}
+            onClick={() => signOut(auth)}
+          >
+            Sign out
+          </button>
         </nav>
       </header>
       {!admin ? (
